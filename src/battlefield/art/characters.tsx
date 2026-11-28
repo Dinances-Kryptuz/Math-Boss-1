@@ -59,6 +59,10 @@ export function Ranger({ variant }: CharacterArtProps) {
           <rect x={-26} y={-44} width={18} height={5} rx={2.5} fill={SKIN} />
           <path d="M-27 -60 Q-43 -43 -27 -26" fill="none" stroke={WOOD} strokeWidth={3.6} />
           <path d="M-27 -60 L-27 -26" fill="none" stroke="#f4f1e8" strokeWidth={1.4} />
+          <g className="nock" strokeWidth={2}>
+            <path d="M-24 -43 L-46 -43" fill="none" stroke={WOOD} />
+            <path d="M-46 -43 l6 -3.6 v7.2 z" fill="#dfe6f1" />
+          </g>
         </g>
       </g>
     </g>
@@ -97,9 +101,9 @@ export const TAG_Y: Record<CharacterClass, number> = { warrior: -72, ranger: -70
 export function Arrow() {
   return (
     <g {...OUTLINE} strokeWidth={2.2}>
-      <path d="M0 0 L-24 0" fill="none" stroke={WOOD} />
-      <path d="M-24 0 l7 -4.5 l0 9 z" fill="#dfe6f1" />
-      <path d="M0 0 l5 -3 M0 0 l5 3" fill="none" stroke="#d6453d" />
+      <path d="M0 0 L-28 0" fill="none" stroke={WOOD} strokeWidth={3} />
+      <path d="M-28 0 l8 -5 l0 10 z" fill="#dfe6f1" />
+      <path d="M0 0 l5 -3.4 M0 0 l5 3.4" fill="none" stroke="#d6453d" />
     </g>
   );
 }

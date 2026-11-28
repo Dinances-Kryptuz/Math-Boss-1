@@ -5,19 +5,37 @@ import { VIEW } from '../layout';
 
 const O = { stroke: INK, strokeWidth: 3, strokeLinejoin: 'round' as const };
 
+const TUFTS = [[236, 384], [300, 428], [470, 372], [560, 430], [700, 376], [760, 432], [118, 400], [60, 430], [905, 392], [985, 430]];
+const STONES = [[262, 372], [330, 426], [520, 368], [640, 430], [742, 372]];
+
+/** Sky, far hills, a few simple trees, a dirt lane between the boss and the castle, and flat grass with soft stripes for depth. */
 export function Backdrop() {
+  const g = VIEW.groundY;
   return (
     <g>
       <rect width={VIEW.width} height={VIEW.height} fill="#8fd2f2" />
       <circle cx={520} cy={64} r={34} fill="#ffe27a" />
       <g className="cloud cloud-a"><ellipse cx={170} cy={70} rx={48} ry={16} fill="#fff" /><ellipse cx={200} cy={58} rx={30} ry={16} fill="#fff" /></g>
       <g className="cloud cloud-b"><ellipse cx={680} cy={104} rx={56} ry={17} fill="#fff" /><ellipse cx={650} cy={92} rx={30} ry={15} fill="#fff" /></g>
-      <ellipse cx={330} cy={VIEW.groundY + 6} rx={360} ry={70} fill="#a8dca3" />
-      <ellipse cx={780} cy={VIEW.groundY + 10} rx={300} ry={58} fill="#97d391" />
-      <rect y={VIEW.groundY} width={VIEW.width} height={VIEW.height - VIEW.groundY} fill="#6fbf4a" />
-      <path d={`M210 ${VIEW.height} L318 ${VIEW.groundY} L720 ${VIEW.groundY} L810 ${VIEW.height} Z`} fill="#dcbf86" />
-      <rect y={VIEW.groundY} width={VIEW.width} height={5} fill="#58a63a" />
-      <rect y={VIEW.height - 22} width={VIEW.width} height={22} fill="#5fae3f" />
+      <ellipse cx={330} cy={g + 6} rx={360} ry={70} fill="#a8dca3" />
+      <ellipse cx={780} cy={g + 10} rx={300} ry={58} fill="#97d391" />
+      <ellipse cx={560} cy={g + 14} rx={260} ry={34} fill="#86c982" />
+      {[[440, 322, 0.9], [610, 330, 0.75], [100, 330, 0.8]].map(([x, y, k]) => (
+        <g key={x} transform={`translate(${x} ${y}) scale(${k})`} stroke={INK} strokeWidth={3} strokeLinejoin="round">
+          <rect x={-4} y={0} width={8} height={26} fill="#8a5a2b" />
+          <path d="M0 -48 L-22 4 H22 Z" fill="#3f9d4f" />
+          <path d="M0 -30 L-26 22 H26 Z" fill="#4aae5a" transform="translate(0 8)" />
+        </g>
+      ))}
+      <rect y={g} width={VIEW.width} height={VIEW.height - g} fill="#6fbf4a" />
+      {[0, 1, 2, 3].map((i) => <rect key={i} y={g + 6 + i * 22} width={VIEW.width} height={11} fill="#68b845" />)}
+      <rect y={g} width={VIEW.width} height={5} fill="#58a63a" />
+      {/* dirt lane from the boss, past the army, to the castle gate */}
+      <path d={`M186 ${VIEW.height} Q214 ${g + 24} 300 ${g + 12} L760 ${g + 12} Q820 ${g + 24} 850 ${VIEW.height} Z`} fill="#dcbf86" stroke="#c4a566" strokeWidth={3} />
+      <path d={`M232 ${VIEW.height - 6} Q258 ${g + 38} 322 ${g + 28} L742 ${g + 28} Q792 ${g + 38} 810 ${VIEW.height - 6}`} fill="none" stroke="#e8d3a1" strokeWidth={6} strokeLinecap="round" opacity={0.7} />
+      {STONES.map(([x, y]) => <ellipse key={`${x}${y}`} cx={x} cy={y} rx={7} ry={3.6} fill="#b6ab94" stroke={INK} strokeWidth={1.6} />)}
+      {TUFTS.map(([x, y]) => <path key={`${x}${y}`} d={`M${x} ${y} l-3 -9 M${x} ${y} l1 -11 M${x} ${y} l5 -8`} stroke="#3f8a2d" strokeWidth={2.4} strokeLinecap="round" fill="none" />)}
+      <rect y={VIEW.height - 22} width={VIEW.width} height={22} fill="#5fae3f" opacity={0.55} />
     </g>
   );
 }
@@ -33,6 +51,10 @@ export function Castle({ look, flag }: { look: CastleLook; flag: string }) {
       <rect x={940} y={156} width={56} height={y - 156} fill="#c4bfb2" />
       {[942, 960, 978].map((x) => <rect key={x} x={x} y={146} width={11} height={12} fill="#c4bfb2" />)}
       <rect x={800} y={218} width={170} height={y - 218} fill="#d3cec1" />
+      <g className="balcony">
+        <rect x={802} y={272} width={178} height={9} fill="#8a5a2b" />
+        <path d="M812 281 L824 296 H832 L832 281 M946 281 L946 296 H954 L966 281" fill="#6e4620" strokeWidth={2.4} />
+      </g>
       <path d="M822 262 h130 M822 292 h130 M850 218 v44 M912 262 v30 M870 292 v60" fill="none" strokeWidth={1.6} opacity={0.35} />
       <path d="M858 352 L858 306 Q882 280 906 306 L906 352 Z" fill="#5a3a22" />
       <path d="M882 294 L882 352" fill="none" strokeWidth={2} />

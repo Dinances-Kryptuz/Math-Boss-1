@@ -14,7 +14,7 @@ import { viewFromCampaign } from '../../battlefield/view';
 import { etaToDefeat } from '../../cloud/liveState';
 import { HammerIcon, ScrollIcon, StarIcon, SwordIcon } from '../game/icons';
 import { Panel, StudentHud, focusNoScroll } from '../game/kit';
-import { BattleFacts, DailyProgress, JoinPrompt, ProjectGrid, UpgradeGrid, upgradeRows } from '../game/panels';
+import { BattleFacts, DailyCard, DailyProgress, JoinPrompt, ProjectGrid, UpgradeGrid, upgradeRows } from '../game/panels';
 import ClockPanel from './ClockPanel';
 import { useMultiplayer, type Multiplayer } from './useMultiplayer';
 
@@ -159,20 +159,23 @@ function Daily({ cloud, classroom, mp }: { cloud: Cloud; classroom: Classroom; m
   return (
     <Panel id="daily" title="Daily Review" icon={<ScrollIcon />} accent="gold" className="area-daily">
       {progress}
-      <p className="muted small">Question {me.weekQuestions + 1} of {me.dailyUnlocked} unlocked · {SKILL_LABELS[question.skill]} ({question.difficulty})</p>
-      <p className="question">{question.prompt}</p>
-      {question.type === 'choice' ? (
-        <div className="choices">{question.choices!.map((ch) => <button key={ch} disabled={busy} onClick={() => submit(String(ch))}>{ch}</button>)}</div>
-      ) : (
-        <form onSubmit={(e) => { e.preventDefault(); void submit(input); }}>
-          <input aria-label="Your answer" inputMode="numeric" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Your answer" ref={focusNoScroll} />
-          <button type="submit" className="btn btn-primary" disabled={busy || !input.trim()}>Submit</button>
-        </form>
-      )}
-      {hint && <p className="hint">💡 {hint}</p>}
-      {feedback && <p className={`feedback ${feedback.kind}`}>{feedback.text}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <p className="muted small">You must answer correctly to move on.</p>
+      <DailyCard
+        index={me.weekQuestions + 1}
+        total={me.dailyUnlocked}
+        skill={SKILL_LABELS[question.skill]}
+        difficulty={question.difficulty}
+        prompt={question.prompt}
+        type={question.type === 'choice' ? 'choice' : 'number'}
+        choices={question.choices}
+        input={input}
+        onInput={setInput}
+        busy={busy}
+        onSubmit={(raw) => void submit(raw)}
+        hint={hint || undefined}
+        feedback={feedback}
+        error={error}
+        inputRef={focusNoScroll}
+      />
     </Panel>
   );
 }

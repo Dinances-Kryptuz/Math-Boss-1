@@ -14,7 +14,7 @@ import { bossArtFor } from './art/boss';
 import { Arrow, CHARACTER_ART, MUZZLE, Orb, TAG_Y, INK } from './art/characters';
 import { Backdrop, Castle } from './art/scenery';
 import { BOSS_BOX, VIEW, buildArmy, maxSpritesForWidth, type Army, type Sprite } from './layout';
-import { battleMode, bossStrikes, canAttack, castleLook, nextBossVisual, statusText, type BattleMode, type BossVisual, type CastleLook } from './mode';
+import { battleMode, bossStrikes, canAttack, castleLook, nextBossVisual, statusDisplay, type BattleMode, type BossVisual, type CastleLook } from './mode';
 import type { BattleView } from './view';
 
 const vars = (o: Record<string, string | number>) => o as CSSProperties;
@@ -84,9 +84,9 @@ const Scene = memo(function Scene({ army, mode, bossNumber, bossVisual, strikes,
         </g>
       )}
       {army.sprites.map((s) => <SpriteView key={s.id} s={s} attacking={canAttack(mode, s.active)} />)}
-      {anyAttackers && bossVisual === 'alive' && [0, 1, 2].map((i) => (
-        <g key={i} className={`impact i${i}`} transform={`translate(${TARGET.x + (i === 1 ? -8 : 4)} ${TARGET.y + (i - 1) * 42})`}>
-          <path d="M0 -11 V11 M-11 0 H11 M-8 -8 L8 8 M8 -8 L-8 8" stroke="#ffe066" strokeWidth={3.2} strokeLinecap="round" fill="none" />
+      {anyAttackers && bossVisual === 'alive' && [0, 1].map((i) => (
+        <g key={i} className={`impact i${i}`} transform={`translate(${TARGET.x + (i === 1 ? -10 : 2)} ${TARGET.y + (i === 1 ? 26 : -22)})`}>
+          <path d="M0 -7 V7 M-7 0 H7 M-5 -5 L5 5 M5 -5 L-5 5" stroke="#ffe066" strokeWidth={2.6} strokeLinecap="round" fill="none" />
         </g>
       ))}
     </svg>
@@ -152,7 +152,7 @@ export default function Battlefield({ view }: { view: BattleView }) {
   const look = castleLook(mode, castlePct);
   const strikes = bossStrikes(mode, view.nextAttackAt);
   const flag = FLAGS[((view.bossNumber ?? 1) - 1) % FLAGS.length];
-  const status = statusText({ mode, now: view.now, nextAttackAt: view.nextAttackAt, trainingEndsAt: view.trainingEndsAt, weekEnd: view.weekEnd, castlePct, bossNumber: view.bossNumber });
+  const status = statusDisplay({ selfActive: view.self ? view.self.active : null, mode, now: view.now, nextAttackAt: view.nextAttackAt, trainingEndsAt: view.trainingEndsAt, weekEnd: view.weekEnd, castlePct, bossNumber: view.bossNumber });
   const total = army.totalActive + army.totalInactive;
   const shown = army.sprites.length;
   const bossPct = view.bossMaxHp > 0 ? Math.round((Math.max(0, view.bossHp) / view.bossMaxHp) * 100) : 0;
@@ -173,10 +173,18 @@ export default function Battlefield({ view }: { view: BattleView }) {
           <HealthBar kind="castle" value={view.castleHp} max={view.castleMaxHp} label={`${fmtNum(view.castleHp)} / ${fmtNum(view.castleMaxHp)} HP`} />
         </div>
       </div>
-      <div className={`bf-banner tone-${celebrate ? 'victory' : status.tone}`}>
-        <strong role="status">{celebrate ? `Victory! Boss ${view.bossNumber ?? ''} defeated!` : status.title}</strong>
-        <span>{celebrate ? 'The class trains for 24 hours before the next boss.' : status.detail}</span>
-      </div>
+      {celebrate || status.size === 'banner' ? (
+        <div className={`bf-banner tone-${celebrate ? 'victory' : status.tone}`}>
+          <strong role="status">{celebrate ? `Victory! Boss ${view.bossNumber ?? ''} defeated!` : status.title}</strong>
+          <span>{celebrate ? 'The class trains for 24 hours before the next boss.' : status.detail}</span>
+        </div>
+      ) : (
+        <div className="bf-chip" role="status">
+          <span className="bf-chip-dot" aria-hidden="true" />
+          <strong>{status.title}</strong>
+          <span>{status.detail}</span>
+        </div>
+      )}
       <div className="bf-army" title="Each fighter stands for a classmate. Only your own character is you.">
         <b>{army.totalActive}</b> fighting · <b>{army.totalInactive}</b> waiting · class DPS <b>{fmtDps(view.classDps)}</b>
         {shown < total && <span className="bf-more"> · showing {shown} of {total}</span>}

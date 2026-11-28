@@ -130,7 +130,7 @@ describe('attack rules follow the authoritative state', () => {
   });
   it('every state has clear text, so animation is never the only signal', () => {
     const base = { now: 0, nextAttackAt: 3_600_000, trainingEndsAt: 7_200_000, weekEnd: 9e9, castlePct: 0.2, bossNumber: 2 };
-    assert.match(statusText({ ...base, mode: 'fighting' }).detail, /Next boss attack in/);
+    assert.match(statusText({ ...base, mode: 'fighting' }).detail, /Next castle attack in/);
     assert.match(statusText({ ...base, mode: 'preparation' }).title, /Preparation/);
     assert.match(statusText({ ...base, mode: 'preparation' }).detail, /Boss 2 defeated/);
     assert.match(statusText({ ...base, mode: 'breach' }).title, /breached/i);

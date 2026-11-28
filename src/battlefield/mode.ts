@@ -54,7 +54,7 @@ export interface StatusInput {
 export function statusText(v: StatusInput): Status {
   switch (v.mode) {
     case 'fighting':
-      return { tone: 'combat', title: 'Battle!', detail: v.nextAttackAt !== null ? `Next boss attack in ${fmtDuration(v.nextAttackAt - v.now)}` : 'The class is attacking the boss.' };
+      return { tone: 'combat', title: 'Battle!', detail: v.nextAttackAt !== null ? `Next castle attack in ${fmtDuration(v.nextAttackAt - v.now)}` : 'The class is attacking the boss.' };
     case 'waiting':
       return { tone: 'waiting', title: 'Waiting for the first student', detail: 'The boss starts attacking once a student answers a Daily Review question.' };
     case 'preparation':
@@ -68,4 +68,24 @@ export function statusText(v: StatusInput): Status {
     default:
       return { tone: 'idle', title: 'Campaign nearly over', detail: `Too late for another boss. A new campaign begins in ${fmtDuration(v.weekEnd - v.now)}.` };
   }
+}
+
+export interface StatusDisplay extends Status {
+  /** "chip": a small pill for ordinary combat. "banner": a larger panel reserved for meaningful changes. */
+  size: 'chip' | 'banner';
+}
+/**
+ * How the status is presented. Ordinary fighting is a compact chip; the larger banner is only for something that changed what the class
+ * can do (preparation, breach, nobody active yet, campaign nearly over) or for a student who has not joined this week's battle.
+ * `selfActive` is null when there is no current student (for example the teacher's preview).
+ */
+export function statusDisplay(v: StatusInput & { selfActive: boolean | null }): StatusDisplay {
+  const base = statusText(v);
+  if (v.mode === 'fighting') {
+    if (v.selfActive === false) {
+      return { size: 'banner', tone: 'waiting', title: 'Join the battle', detail: 'Complete a Daily Review question to join the fight. Your class is already attacking.' };
+    }
+    return { ...base, size: 'chip', title: 'Battle' };
+  }
+  return { ...base, size: 'banner' };
 }
