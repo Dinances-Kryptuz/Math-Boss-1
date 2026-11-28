@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { BODY, BOSS_BOX, CASTLE_BOX, MAGE_SLOTS, NEAR_CASTLE_LEFT, RANGER_SLOTS, STAGING_SLOTS, WARRIOR_SLOTS, WARRIOR_ZONE, buildArmy, maxSpritesForWidth, type ArmyMember, type Slot } from './layout';
 import { classForUid } from './classes';
 import { MUZZLE } from './art/characters';
-import { statusDisplay, type StatusInput } from './mode';
+import { statusDisplay, type BattleMode, type StatusInput } from './mode';
 
 const read = (p: string) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), 'utf8');
 
@@ -103,11 +103,16 @@ describe('status display: compact chip for ordinary battle, banners for meaningf
     assert.equal(statusDisplay({ ...base, selfActive: null }).size, 'chip');
   });
   it('preparation, breach, waiting and nearly-over are banners and the preparation timer is the next-boss timer', () => {
-    for (const mode of ['preparation', 'breach', 'waiting', 'late'] as const) {
+    // 'idle' is the final no-spawn window ("Campaign nearly over"); there is no separate "late" mode.
+    const meaningful: BattleMode[] = ['preparation', 'breach', 'waiting', 'idle'];
+    for (const mode of meaningful) {
       const d = statusDisplay({ ...base, mode, trainingEndsAt: base.now + 3 * 3_600_000, selfActive: true });
       assert.equal(d.size, 'banner', mode);
       assert.ok(d.title.length > 0 && d.detail.length > 0);
     }
+    const idle = statusDisplay({ ...base, mode: 'idle', weekEnd: base.now + 5 * 3_600_000, selfActive: true });
+    assert.equal(idle.title, 'Campaign nearly over');
+    assert.match(idle.detail, /new campaign begins in 5h/i);
     assert.match(statusDisplay({ ...base, mode: 'preparation', trainingEndsAt: base.now + 3 * 3_600_000, selfActive: true }).detail, /Next boss in 3h/);
   });
   it('the chip replaces the large banner in the component (banner only for meaningful changes)', () => {
