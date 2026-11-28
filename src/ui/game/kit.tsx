@@ -35,10 +35,10 @@ export function HealthBar({ kind, value, max, label }: { kind: 'boss' | 'castle'
   );
 }
 
-export function ProgressBar({ value, max, label, tone = 'gold' }: { value: number; max: number; label: string; tone?: 'gold' | 'green' | 'blue' }) {
+export function ProgressBar({ value, max, label, tone = 'gold', large }: { value: number; max: number; label: string; tone?: 'gold' | 'green' | 'blue'; large?: boolean }) {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   return (
-    <div className={`pbar pbar-${tone}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-valuetext={label}>
+    <div className={`pbar pbar-${tone}${large ? ' pbar-lg' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-valuetext={label}>
       <div className="pbar-fill" style={{ width: `${pct}%` }} />
       <span className="pbar-label">{label}</span>
     </div>

@@ -35,3 +35,25 @@ export const LogoMark = ({ size = 30 }: { size?: number }) => (
     <path d="M10 22 L21 9 M21 9 L23 7 L23 12 M9 24 L12 21" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+export const TimerIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}><circle cx={12} cy={13.5} r={7.5} fill="#e9edf5" {...P} /><path d="M12 13.5 V9 M12 13.5 L15 15.5 M10 3.5 H14" fill="none" {...P} /></Svg>
+);
+export const TargetIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}><circle cx={12} cy={12} r={8.5} fill="#fff" {...P} /><circle cx={12} cy={12} r={4.8} fill="#d6453d" {...P} /><circle cx={12} cy={12} r={1.4} fill="#fff" stroke="none" /></Svg>
+);
+export const BurstIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}><path d="M12 2.5 L14.2 8.2 L20 6.5 L16.6 11.6 L21.5 15 L15.6 15.6 L15.4 21.5 L12 16.8 L8.6 21.5 L8.4 15.6 L2.5 15 L7.4 11.6 L4 6.5 L9.8 8.2 Z" fill="#ff8a3d" {...P} /></Svg>
+);
+export const WallIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}><rect x={3.5} y={5} width={17} height={14} fill="#d3cec1" {...P} /><path d="M3.5 10 H20.5 M3.5 14.5 H20.5 M9 5 V10 M15 10 V14.5 M9 14.5 V19" fill="none" {...P} /></Svg>
+);
+export const ShieldIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}><path d="M12 3 L20 6 V12 Q20 18.5 12 21.5 Q4 18.5 4 12 V6 Z" fill="#aeb7c6" {...P} /><path d="M12 6.5 V18 M7.5 10.5 H16.5" fill="none" {...P} /></Svg>
+);
+export const FlagIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}><path d="M6 21 V3.5" fill="none" {...P} /><path d="M6 4.5 H19 L16 9 L19 13.5 H6 Z" fill="#d6453d" {...P} /></Svg>
+);
+export const CheckIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}><circle cx={12} cy={12} r={9} fill="#5bbf6b" {...P} /><path d="M7.5 12.5 L10.8 15.8 L16.8 8.8" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" /></Svg>
+);

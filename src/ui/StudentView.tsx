@@ -14,7 +14,7 @@ import Battlefield from '../battlefield/Battlefield';
 import { viewFromGameState } from '../battlefield/view';
 import { HammerIcon, ScrollIcon, StarIcon, SwordIcon } from './game/icons';
 import { Panel, StudentHud, focusNoScroll } from './game/kit';
-import { BattleFacts, DailyProgress, JoinPrompt, ProjectGrid, UpgradeGrid, upgradeRows } from './game/panels';
+import { BattleFacts, DailyCard, DailyProgress, JoinPrompt, ProjectGrid, UpgradeGrid, upgradeRows } from './game/panels';
 import type { Game } from './useGame';
 
 /** The local prototype student screen (demo mode and the teacher's simulated preview). Same layout as the multiplayer screen. */
@@ -111,34 +111,21 @@ function DailyReview({ game, player }: { game: Game; player: Student }) {
   return (
     <Panel id="daily" title="Daily Review" icon={<ScrollIcon />} accent="gold" className="area-daily">
       {progress}
-      <p className="muted small">
-        Question {player.weekQuestions + 1} of {unlocked} unlocked this week · {SKILL_LABELS[q.skill]} ({q.difficulty})
-      </p>
-      <p className="question">{q.prompt}</p>
-      {q.type === 'choice' ? (
-        <div className="choices">
-          {q.choices!.map((c) => (
-            <button key={c} onClick={() => submit(String(c))}>
-              {c}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(input);
-          }}
-        >
-          <input aria-label="Your answer" inputMode="numeric" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Your answer" ref={focusNoScroll} />
-          <button type="submit" className="btn btn-primary">
-            Submit
-          </button>
-        </form>
-      )}
-      {hint && <p className="hint">💡 {hint}</p>}
-      {feedback && <p className={`feedback ${feedback.kind}`}>{feedback.text}</p>}
-      <p className="muted small">You must answer correctly to move on.</p>
+      <DailyCard
+        index={player.weekQuestions + 1}
+        total={unlocked}
+        skill={SKILL_LABELS[q.skill]}
+        difficulty={q.difficulty}
+        prompt={q.prompt}
+        type={q.type === 'choice' ? 'choice' : 'number'}
+        choices={q.choices}
+        input={input}
+        onInput={setInput}
+        onSubmit={submit}
+        hint={hint || undefined}
+        feedback={feedback}
+        inputRef={focusNoScroll}
+      />
     </Panel>
   );
 }

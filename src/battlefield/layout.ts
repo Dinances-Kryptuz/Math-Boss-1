@@ -15,33 +15,55 @@ export const BOSS_BOX = { x: 150, footY: VIEW.groundY, left: 40, right: 270 } as
 /** The castle footprint on the right. */
 export const CASTLE_BOX = { left: 770, right: 1000, footY: VIEW.groundY } as const;
 /** Warriors stand strictly between the boss and the castle. Rangers and mages stay at or near the castle. */
-export const WARRIOR_ZONE = { left: BOSS_BOX.right + 20, right: 560 } as const;
-export const NEAR_CASTLE_LEFT = 540;
+export const WARRIOR_ZONE = { left: BOSS_BOX.right + 20, right: 565 } as const;
+export const NEAR_CASTLE_LEFT = 580;
+/** Approximate body footprint of a character (half width and height, feet at the slot). Weapons reach further left; bodies must not stack. */
+export const BODY = { halfWidth: 13, height: 63 } as const;
 
 export interface Slot { x: number; y: number }
-const grid = (cols: number, rows: number[], x0: number, dx: number, stagger = 0): Slot[] => {
-  const out: Slot[] = [];
-  for (let c = 0; c < cols; c++) rows.forEach((y, r) => out.push({ x: x0 + c * dx + (r % 2) * stagger, y }));
-  return out;
-};
-const rowsFrontToBack = (n: number, y0: number, dy: number) => Array.from({ length: n }, (_, i) => y0 - i * dy);
+/** Small fixed offsets per slot index so formations look hand-placed but never change between renders. */
+const jit = (i: number, amp: number): number => ((i * 7919) % (2 * amp + 1)) - amp;
+const jitter = (slots: Slot[], ax: number, ay: number): Slot[] => slots.map((s, i) => ({ x: s.x + jit(i + 1, ax), y: s.y + jit(i + 3, ay) }));
 
-/** Warriors: center-left, nearest the boss first (melee range), front row first. */
-export const WARRIOR_SLOTS: Slot[] = grid(7, rowsFrontToBack(4, VIEW.groundY, 15), WARRIOR_ZONE.left + 6, 34, 14);
-/** Rangers: on the castle wall walkway (front tier), then the tier behind it, then the tower tops. */
+/** Ground rows, back to front. Feet rows sit on the dirt lane in front of the horizon so every row reads as a separate line of fighters. */
+const ROW_BACK = 368, ROW_MID = 392, ROW_FRONT = 416;
+
+/**
+ * Warriors: three staggered rows in the middle of the field (15 places), 44px between columns. The nearest column is 56px from the boss so
+ * a sword swing (about 45px) stays clear of the boss. The middle row fills first, then the back and front rows, so small groups spread out.
+ */
+export const WARRIOR_SLOTS: Slot[] = jitter(
+  Array.from({ length: 5 }, (_, c) => [
+    { x: 346 + c * 44, y: ROW_MID },
+    { x: 368 + c * 44, y: ROW_BACK },
+    { x: 368 + c * 44, y: ROW_FRONT },
+  ]).flat(),
+  3,
+  2,
+);
+/**
+ * Rangers: designated castle positions. Wall walkway (3, 56px apart so bows clear the neighbour), a wooden balcony on the wall face (4),
+ * the two tower tops (2), and five places at the foot of the wall on either side of the doorway. None is over the doorway.
+ */
 export const RANGER_SLOTS: Slot[] = [
-  ...Array.from({ length: 6 }, (_, i) => ({ x: 806 + i * 26, y: 216 })),
-  ...Array.from({ length: 6 }, (_, i) => ({ x: 819 + i * 26, y: 204 })),
-  { x: 790, y: 170 },
-  { x: 962, y: 152 },
+  ...[842, 898, 954].map((x) => ({ x, y: 216 })),
+  ...[826, 872, 918, 964].map((x) => ({ x, y: 272 })),
+  { x: 797, y: 170 },
+  { x: 968, y: 154 },
+  ...[806, 834, 936, 964, 992].map((x) => ({ x, y: 360 })),
 ];
-/** Mages: on the ground in front of the castle, hugging its wall first. */
-export const MAGE_SLOTS: Slot[] = Array.from({ length: 18 }, (_, i) => ({
-  x: 742 - Math.floor(i / 3) * 30 + (i % 3 === 1 ? 12 : 0),
-  y: VIEW.groundY - (i % 3) * 15,
-}));
-/** Students who have not joined this week's battle wait idle in the foreground on the right (the staging area). */
-export const STAGING_SLOTS: Slot[] = grid(7, [392, 410], 800, 30, 14);
+/** Mages: four columns in front of the castle's left wall (12 places), staggered rows, clear of the doorway and of the warriors. */
+export const MAGE_SLOTS: Slot[] = jitter(
+  [748, 702, 656, 610].flatMap((x) => [
+    { x, y: ROW_MID },
+    { x: x - 23, y: ROW_BACK },
+    { x: x - 23, y: ROW_FRONT },
+  ]),
+  2,
+  2,
+);
+/** Students who have not joined this week's battle wait idle in the foreground on the right (the staging area), below the doorway. */
+export const STAGING_SLOTS: Slot[] = [404, 428].flatMap((y, r) => Array.from({ length: 6 }, (_, c) => ({ x: 796 + c * 34 + r * 17, y })));
 
 export const SLOTS: Record<CharacterClass, Slot[]> = { warrior: WARRIOR_SLOTS, ranger: RANGER_SLOTS, mage: MAGE_SLOTS };
 
