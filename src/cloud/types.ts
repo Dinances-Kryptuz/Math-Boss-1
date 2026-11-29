@@ -80,6 +80,8 @@ export interface AuthService {
   signOut(): Promise<void>;
 }
 
+import type { ExportKind, ReportReply, ReportRequest } from '../analytics/reportTypes';
+
 export interface TeacherService {
   /** Writes the teacher profile; the Firestore rules refuse this unless the email is on the allowlist. */
   ensureProfile(user: CloudUser): Promise<'approved' | 'not_approved'>;
@@ -90,6 +92,10 @@ export interface TeacherService {
   regenerateJoinCode(c: Classroom): Promise<Classroom>;
   listRoster(classroomId: string): Promise<RosterEntry[]>;
   setMemberStatus(classroomId: string, member: Member, status: 'active' | 'removed'): Promise<void>;
+  /** Educational report for a class you own (trusted function; bounded period). */
+  getReport(req: ReportRequest): Promise<ReportReply>;
+  /** Server-built CSV (never includes emails). */
+  exportReport(req: ReportRequest & { kind: ExportKind }): Promise<{ filename: string; csv: string }>;
 }
 
 export interface StudentService {

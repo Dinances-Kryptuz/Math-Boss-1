@@ -29,12 +29,13 @@ Not collected: addresses, phone numbers, precise location, birthdates, ad profil
 | Workflow | Status |
 |---|---|
 | Export authorized records | **Roster CSV** (nickname, status, coins, upgrade levels) for the teacher's own class. Formula-injection safe. No emails. |
+| Educational reports and CSV (PR #14) | Teacher-only reports built by trusted functions from per-student daily activity records (counters only: no answers, no answer keys, no emails). Exports: daily summary, student summary, skill summary. See `docs/ANALYTICS.md`. |
 | Remove student from class | Implemented (trusted `mbRemoveStudent` settles combat, then deactivates). Account and history kept; reversible. |
 | Archive class | Implemented (archive flag; nothing deleted). |
 | Delete account / district-authorized deletion / retention schedule | **Not implemented as tooling.** Intended semantics below. |
 
 ### Intended deletion semantics (to be built and reviewed)
-- **Firestore**: delete `members`, `players` (progress), `studentClassrooms/{uid}` for the student; the shared campaign keeps only aggregate totals (damage already folded into class numbers).
+- **Firestore**: delete `members`, `players` (progress), `studentClassrooms/{uid}` and every `classrooms/{cid}/activity/*_{uid}` document (query: documents whose `uid` field equals the student; one per active day) for the student; the shared campaign keeps only aggregate totals (damage already folded into class numbers).
 - **Authentication record**: delete the Firebase Auth user last, so the UID cannot be reused to access anything.
 - **Reports/exports**: files a teacher already downloaded are outside our control.
 - **Logs**: the admin audit log holds no student data. Cloud Functions/Firestore operational logs may retain UIDs for the provider's default log retention.

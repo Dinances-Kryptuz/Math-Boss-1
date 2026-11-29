@@ -37,3 +37,14 @@ test('PR #13: classrooms, join codes and memberships are server-created only; th
   for (const fn of ['createClassroom', 'regenerateJoinCode', 'restoreClassroom', 'previewJoinCode', 'joinClassroom']) assert.match(cloud, new RegExp(`FUNCTION_NAMES\\.${fn}\\b`));
   assert.ok(!/batch\.set\(doc\(db, 'joinCodes'/.test(cloud) && !/'members', uid\)[^\n]*set\(/.test(cloud), 'client must not write joinCodes/members');
 });
+
+test('PR #14: analytics is written only by the server, never reported by the client', () => {
+  const cloud = read('src/cloud/firebaseCloud.ts');
+  assert.ok(!/activity/.test(cloud.replace(/Recent activity/g, '')), 'the browser must not touch the activity collection');
+  assert.match(read('firestore.rules'), /match \/activity\/\{docId\} \{\s*allow read, write: if false;/);
+  const svc = read('functions/src/core/service.ts');
+  assert.match(svc, /recordAttempt\(prev, ev\)/);
+  assert.ok(!/analytics|activity/i.test(read('src/cloud/multiplayerTypes.ts').replace(/classroomReport|exportReport/g, '')), 'no client-callable endpoint records activity');
+  const reportUi = read('src/ui/cloud/ReportsView.tsx');
+  assert.ok(!/email/i.test(reportUi.replace(/emails/g, '')), 'the report UI never shows student emails');
+});

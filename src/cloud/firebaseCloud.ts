@@ -28,6 +28,7 @@ import {
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { readFirebaseConfig, type Env } from './config';
 import { functionsPlan } from './functionsConfig';
+import type { ReportReply } from '../analytics/reportTypes';
 import { FUNCTION_NAMES, type GameApi, type PlayerDoc } from './multiplayerTypes';
 import type { CampaignState } from '../game/campaign';
 import { CloudError, toCloudError } from './errors';
@@ -153,6 +154,9 @@ export function createCloud(env: Env): Cloud {
         await call(FUNCTION_NAMES.regenerateJoinCode, { classroomId: c.id });
         return loadClassroom(c.id);
       }),
+
+    getReport: (req) => wrap(async () => call<ReportReply>(FUNCTION_NAMES.classroomReport, req)),
+    exportReport: (req) => wrap(async () => call<{ ok: true; filename: string; csv: string }>(FUNCTION_NAMES.exportReport, req)),
 
     listRoster: (classroomId) =>
       wrap(async () => {
