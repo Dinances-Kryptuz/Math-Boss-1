@@ -8,6 +8,9 @@ export type CloudErrorCode =
   | 'offline'
   | 'auth_provider_disabled'
   | 'popup_closed'
+  | 'popup_blocked'
+  | 'school_account_blocked'
+  | 'account_disabled'
   | 'code_collision'
   | 'unknown';
 
@@ -44,6 +47,13 @@ export function toCloudError(e: unknown, fallback = 'Something went wrong. Pleas
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
       return new CloudError('popup_closed', 'Sign-in was cancelled.');
+    case 'auth/popup-blocked':
+      return new CloudError('popup_blocked', 'The sign-in window was blocked by the browser. Allow pop-ups for this site, then try again.');
+    case 'auth/admin-restricted-operation':
+    case 'auth/unauthorized-domain':
+      return new CloudError('school_account_blocked', 'Your school account could not sign in. Some school Google accounts need a district administrator to approve Math Boss first. Ask your teacher or technology coordinator.');
+    case 'auth/user-disabled':
+      return new CloudError('account_disabled', 'This account has been disabled. Ask your teacher or school.');
     case 'auth/operation-not-allowed':
       return new CloudError('auth_provider_disabled', 'This sign-in method is not enabled in the Firebase console yet (see docs/FIREBASE_SETUP.md).');
     case 'auth/credential-already-in-use':

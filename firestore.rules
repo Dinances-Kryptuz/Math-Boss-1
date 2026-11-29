@@ -24,11 +24,31 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Teacher privileges come ONLY from approval. An APPROVED teacherAccounts/{uid} document (written solely by the trusted platform
+    // service) grants them. A legacy teacherAllowlist entry still works for the pilot teachers, unless the platform administrator
+    // has suspended or rejected that person's account document. A Google email alone grants nothing.
+    function teacherAccountPath(uid) {
+      return /databases/$(database)/documents/teacherAccounts/$(uid);
+    }
+
     function isTeacher() {
       return signedIn()
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
-        && exists(/databases/$(database)/documents/teacherAllowlist/$(request.auth.token.email.lower()));
+        && (
+          (exists(teacherAccountPath(request.auth.uid)) && get(teacherAccountPath(request.auth.uid)).data.status == 'approved')
+          || (
+            exists(/databases/$(database)/documents/teacherAllowlist/$(request.auth.token.email.lower()))
+            && !(exists(teacherAccountPath(request.auth.uid)) && get(teacherAccountPath(request.auth.uid)).data.status in ['suspended', 'rejected'])
+          )
+        );
+    }
+
+    // Student enrollment is limited to teachers a platform administrator has authorized (school / district authorization on record).
+    // Pilot teachers carry enrollmentAuthorized == true. A teacher with NO account document yet can only be a pre-registration pilot
+    // teacher (class creation requires approval or the allowlist), so existing classrooms keep working until an administrator revokes.
+    function studentEnrollmentAllowed(ownerUid) {
+      return !exists(teacherAccountPath(ownerUid)) || get(teacherAccountPath(ownerUid)).data.enrollmentAuthorized == true;
     }
 
     function classroomPath(cid) {
@@ -95,6 +115,24 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---------- platform administration: trusted backend only ----------
+    // teacherAccounts: a teacher may READ their own account (to see Pending/Approved/Suspended/Rejected). Nobody can write it from a
+    // client: registration, approval, suspension, plans and limits all go through Cloud Functions that check the caller first.
+    match /teacherAccounts/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    // Administrator list (keyed by lower-cased email), settings, counters and the audit log are never visible to clients.
+    match /platformAdmins/{email} {
+      allow read, write: if false;
+    }
+    match /platform/{docId} {
+      allow read, write: if false;
+    }
+    match /adminAudit/{id} {
+      allow read, write: if false;
+    }
+
     // ---------- teacher profile (no role data lives here) ----------
     match /teacherProfiles/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
@@ -141,6 +179,7 @@ service cloud.firestore {
           && request.resource.data.displayName.size() >= 2
           && request.resource.data.displayName.size() <= 24
           && get(classroomPath(cid)).data.status == 'active'
+          && studentEnrollmentAllowed(get(classroomPath(cid)).data.ownerUid)
           && request.resource.data.joinCode == get(classroomPath(cid)).data.joinCode
           && request.resource.data.status == (get(classroomPath(cid)).data.joinApproval == 'auto' ? 'active' : 'pending')
           && request.resource.data.requestedAt == request.time;

@@ -11,11 +11,14 @@ import { functionOptions } from './config';
 import { cachedBonusBank } from './core/bonusBank';
 import { firestoreBonusBank } from './firestoreBonusBank';
 import { FirestoreStore } from './firestoreStore';
+import { PlatformService } from './core/platform';
 
 initializeApp();
 const store = new FirestoreStore(getFirestore());
 const env = process.env;
 const service = new GameService({ store, clock: clockFor(env), bonusBank: cachedBonusBank(firestoreBonusBank(getFirestore())) });
+
+const platform = new PlatformService({ store, clock: clockFor(env) });
 
 // Region, instance cap, memory and timeout come from ./config (see the cost notes there). No scheduled functions exist in this package.
 const opts = functionOptions(env);
@@ -45,6 +48,18 @@ export const mbSubmitBonus = onCall(opts, (req) => guard(() => service.submitBon
 export const mbPurchaseUpgrade = onCall(opts, (req) => guard(() => service.purchaseUpgrade(callerOf(req), req.data)));
 export const mbRemoveStudent = onCall(opts, (req) => guard(() => service.removeStudent(callerOf(req), req.data)));
 export const mbDonate = onCall(opts, (req) => guard(() => service.donate(callerOf(req), req.data)));
+
+// Platform: teacher registration (any Google account may ASK; nothing is granted) and administrator-only operations. Every
+// administrator callable re-checks the platformAdmins/{email} document inside the transaction; the UI hiding a screen is not security.
+export const mbTeacherStatus = onCall(opts, (req) => guard(() => platform.myTeacherStatus(callerOf(req))));
+export const mbRegisterTeacher = onCall(opts, (req) => guard(() => platform.registerTeacher(callerOf(req), req.data)));
+export const mbAdminListTeachers = onCall(opts, (req) => guard(() => platform.adminListTeachers(callerOf(req), req.data ?? {})));
+export const mbAdminSetTeacherStatus = onCall(opts, (req) => guard(() => platform.adminSetTeacherStatus(callerOf(req), req.data)));
+export const mbAdminSetSchoolAuth = onCall(opts, (req) => guard(() => platform.adminSetSchoolAuthorization(callerOf(req), req.data)));
+export const mbAdminSetLimits = onCall(opts, (req) => guard(() => platform.adminSetLimits(callerOf(req), req.data)));
+export const mbAdminGetSettings = onCall(opts, (req) => guard(() => platform.adminGetSettings(callerOf(req))));
+export const mbAdminSetSettings = onCall(opts, (req) => guard(() => platform.adminSetSettings(callerOf(req), req.data)));
+export const mbAdminAudit = onCall(opts, (req) => guard(() => platform.adminListAudit(callerOf(req), 50)));
 
 // Development-only test clock (callable name "mbDevClock"). It is defined only inside the emulator with an explicit opt-in, so a
 // production deployment of this package has no such endpoint at all. controlDevClock re-checks the same condition.

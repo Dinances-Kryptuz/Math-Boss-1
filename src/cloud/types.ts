@@ -2,6 +2,7 @@
 // depend on these interfaces, and only src/cloud/firebaseCloud.ts talks to the SDK.
 import type { CampaignState } from '../game/campaign';
 import type { Settings } from '../game/types';
+import type { PlatformApi } from '../platform/api';
 import type { GameApi, PlayerDoc } from './multiplayerTypes';
 
 export type GradeLevel = 'K' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | 'Mixed';
@@ -121,6 +122,8 @@ export interface Cloud {
   student: StudentService;
   /** The trusted game service (Cloud Functions). Intents in, authoritative results out. */
   game: GameApi;
+  /** Teacher registration/approval status and platform-administrator operations (Cloud Functions; authorization is server-side). */
+  platform: PlatformApi;
   live: LiveService;
   devClock?: DevClockControl;
 }

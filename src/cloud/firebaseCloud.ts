@@ -37,6 +37,8 @@ import { generateJoinCode, normalizeJoinCode, validateDisplayName } from './vali
 
 const toUser = (u: User): CloudUser => ({ uid: u.uid, isAnonymous: u.isAnonymous, email: u.email, displayName: u.displayName });
 
+import { PLATFORM_FUNCTIONS, type PlatformApi } from '../platform/api';
+
 export function createCloud(env: Env): Cloud {
   const cfg = readFirebaseConfig(env);
   if (!cfg.ok) throw new CloudError('config_missing', `Firebase is not configured. Missing: ${cfg.missing.join(', ')}. See docs/FIREBASE_SETUP.md.`);
@@ -250,7 +252,7 @@ export function createCloud(env: Env): Cloud {
         } catch (e) {
           if ((e as { code?: string }).code === 'permission-denied') {
             // Most likely the code was just regenerated, the classroom was archived, or the approval mode changed.
-            throw new CloudError('invalid_code', 'This classroom is not accepting that code right now. Ask your teacher for the current code.');
+            throw new CloudError('invalid_code', 'This classroom is not accepting that code right now. The code may have changed, or student enrollment may not be switched on for this class yet. Ask your teacher.');
           }
           throw e;
         }
@@ -317,6 +319,20 @@ export function createCloud(env: Env): Cloud {
     donate: (classroomId, project, amount) => call(FUNCTION_NAMES.donate, { classroomId, requestId: requestId(), project, amount }),
   };
 
+  const platform: PlatformApi = {
+    myTeacherStatus: () => call(PLATFORM_FUNCTIONS.teacherStatus, {}),
+    registerTeacher: (req) => call(PLATFORM_FUNCTIONS.registerTeacher, req),
+    admin: {
+      listTeachers: (req) => call(PLATFORM_FUNCTIONS.adminListTeachers, req ?? {}),
+      setTeacherStatus: (req) => call(PLATFORM_FUNCTIONS.adminSetTeacherStatus, req),
+      setSchoolAuthorization: (req) => call(PLATFORM_FUNCTIONS.adminSetSchoolAuth, req),
+      setLimits: (req) => call(PLATFORM_FUNCTIONS.adminSetLimits, req),
+      getSettings: () => call(PLATFORM_FUNCTIONS.adminGetSettings, {}),
+      setSettings: (req) => call(PLATFORM_FUNCTIONS.adminSetSettings, req),
+      audit: () => call(PLATFORM_FUNCTIONS.adminAudit, {}),
+    },
+  };
+
   const campaignRef = (cid: string) => doc(db, COL.classrooms, cid, COL.battle, 'campaign');
   const live = {
     watchCampaign: (cid: string, onData: (c: CampaignState | null) => void, onError: (e: Error) => void) =>
@@ -334,5 +350,5 @@ export function createCloud(env: Env): Cloud {
       }
     : undefined;
 
-  return { auth: authService, teacher, student, game, live, devClock };
+  return { auth: authService, teacher, student, game, platform, live, devClock };
 }
