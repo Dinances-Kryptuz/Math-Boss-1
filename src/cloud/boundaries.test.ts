@@ -49,7 +49,7 @@ test('rules: no open access, allowlist and battle state are not client-writable'
   assert.ok(!/if true/.test(rules));
   assert.match(rules, /match \/teacherAllowlist\/\{email\} \{\s*allow read, write: if false;/);
   assert.match(rules, /match \/battle\/\{docId\} \{[^}]*allow write: if false;/);
-  assert.match(rules, /match \/joinCodes\/\{code\} \{\s*allow get: if signedIn\(\);\s*allow list: if false;/);
+  assert.match(rules, /match \/joinCodes\/\{code\} \{[^}]*?allow get, list: if false;/);
 });
 
 test('rules: player progression is create-only with zero values and there is no client role field', () => {

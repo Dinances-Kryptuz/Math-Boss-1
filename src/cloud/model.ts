@@ -13,7 +13,9 @@ export const COL = {
 } as const;
 
 type Doc = Record<string, unknown>;
-const ms = (v: unknown): number | null => (v && typeof (v as { toMillis?: unknown }).toMillis === 'function' ? (v as { toMillis(): number }).toMillis() : null);
+// Firestore Timestamps (written by the browser's serverTimestamp()) and plain epoch milliseconds (written by the trusted functions).
+const ms = (v: unknown): number | null =>
+  v && typeof (v as { toMillis?: unknown }).toMillis === 'function' ? (v as { toMillis(): number }).toMillis() : typeof v === 'number' && Number.isFinite(v) ? v : null;
 
 /** Fields of a classroom document, minus the server timestamps (the caller adds createdAt / updatedAt). */
 export function classroomFields(ownerUid: string, input: ClassroomInput, joinCode: string, status: ClassroomStatus = 'active') {

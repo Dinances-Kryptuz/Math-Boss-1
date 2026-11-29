@@ -53,6 +53,10 @@ export interface TeacherAccount {
   decidedBy: string | null;
   decisionReason: string;
   updatedAt: number;
+  /** Server-only bookkeeping written by the classroom service (rate window + a write counter that serializes concurrent creates). */
+  createRate?: { windowStart: number; count: number };
+  codeRate?: { windowStart: number; count: number };
+  classroomWrites?: number;
 }
 
 export interface PlatformSettings {

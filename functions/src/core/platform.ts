@@ -151,14 +151,7 @@ export class PlatformService {
   }
 
   private fromAllowlist(uid: string, email: string, now: number): TeacherAccount {
-    return {
-      uid, email, displayName: '', schoolName: '', organizationType: 'other', note: '',
-      status: 'approved', source: 'allowlist', plan: initialPlanFor(),
-      enrollmentAuthorized: true, // pilot teachers keep student enrollment (no destructive change to existing classrooms)
-      schoolAuth: { status: 'none', dpaStatus: 'none', dpaVersion: '', updatedAt: now },
-      limits: { maxClasses: null, maxStudentsPerClass: null },
-      requestedAt: now, decidedAt: now, decidedBy: 'allowlist-migration', decisionReason: 'Pilot teacher preserved from the allowlist.', updatedAt: now,
-    };
+    return allowlistAccount(uid, email, now);
   }
 
   /** Teachers request access. A Google email alone never grants privileges: the account starts `pending` and needs an administrator. */
@@ -350,4 +343,16 @@ export class PlatformService {
       return rows.map(([, e]) => e).sort((a, b) => b.at - a.at).slice(0, limit);
     });
   }
+}
+
+/** The account created for a pre-registration (allowlist) teacher the first time the server sees them. Nothing existing is changed. */
+export function allowlistAccount(uid: string, email: string, now: number): TeacherAccount {
+  return {
+    uid, email, displayName: '', schoolName: '', organizationType: 'other', note: '',
+    status: 'approved', source: 'allowlist', plan: initialPlanFor(),
+    enrollmentAuthorized: true,
+    schoolAuth: { status: 'none', dpaStatus: 'none', dpaVersion: '', updatedAt: now },
+    limits: { maxClasses: null, maxStudentsPerClass: null },
+    requestedAt: now, decidedAt: now, decidedBy: 'allowlist-migration', decisionReason: 'Pilot teacher preserved from the allowlist.', updatedAt: now,
+  };
 }
