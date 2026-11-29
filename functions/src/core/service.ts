@@ -55,6 +55,7 @@ import type {
   UpgradeReply,
   UpgradeReq,
 } from '../../../src/cloud/multiplayerTypes';
+import { isTeacherActive } from '../../../src/platform/entitlements';
 import { ServiceError } from './errors';
 import type { ClockSource, Doc, DocStore, Tx } from './store';
 
@@ -85,6 +86,8 @@ const path = {
   campaign: (cid: string) => `classrooms/${cid}/battle/campaign`,
   secrets: (cid: string) => `classrooms/${cid}/serverOnly/secrets`,
   allowlist: (email: string) => `teacherAllowlist/${email.toLowerCase()}`,
+  account: (uid: string) => `teacherAccounts/${uid}`,
+  platform: 'platform/settings',
 };
 
 const msOf = (v: unknown): number | null => {
@@ -388,12 +391,13 @@ export class GameService {
   ): Promise<never> {
     if (!caller || typeof caller.uid !== 'string' || !caller.uid) throw new ServiceError('unauthenticated', 'Please sign in.');
     return this.store.runTransaction(async (tx) => {
-      const [classroom, member, playerRaw, campaignRaw, secretsRaw] = await tx.getMany<Doc>([
+      const [classroom, member, playerRaw, campaignRaw, secretsRaw, platformRaw] = await tx.getMany<Doc>([
         path.classroom(cid),
         path.member(cid, caller.uid),
         path.player(cid, caller.uid),
         path.campaign(cid),
         path.secrets(cid),
+        path.platform,
       ]);
       const now = await this.clock(tx);
 
@@ -405,6 +409,11 @@ export class GameService {
         else throw new ServiceError('permission-denied', 'You are not an active member of this classroom.');
       }
       if (!classroom) throw new ServiceError('not-found', 'Classroom not found.');
+      // Platform maintenance mode (set by a platform administrator) pauses student actions that change state; reads keep working.
+      if (platformRaw?.maintenanceMode === true && opts.mutating && !isTeacher) {
+        const m = typeof platformRaw.maintenanceMessage === 'string' && platformRaw.maintenanceMessage ? platformRaw.maintenanceMessage : 'Math Boss is paused for maintenance. Please try again soon.';
+        throw new ServiceError('failed-precondition', m);
+      }
       if (classroom.status !== 'active') throw new ServiceError('failed-precondition', 'This classroom is archived.');
       const tz = typeof classroom.timezone === 'string' && isValidTimeZone(classroom.timezone) ? classroom.timezone : 'UTC';
 
@@ -473,7 +482,9 @@ export class GameService {
 
   private async isAllowlistedTeacher(tx: Tx, caller: Caller): Promise<boolean> {
     if (caller.provider !== 'google.com' || caller.emailVerified !== true || !caller.email) return false;
-    return !!(await tx.get(path.allowlist(caller.email)));
+    // Approval decides (teacherAccounts, written only by the platform service); the pilot allowlist still works unless suspended/rejected.
+    const [listed, acct] = await tx.getMany<Doc>([path.allowlist(caller.email), path.account(caller.uid)]);
+    return isTeacherActive(acct?.status as never, !!listed);
   }
 
   private rateLimit(p: Prep): void {

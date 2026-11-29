@@ -409,3 +409,57 @@ describe('multiplayer authoritative state (PR #6)', () => {
     await assertSucceeds(deleteDoc(m2));
   });
 });
+
+describe('teacher accounts and platform administration (rules)', () => {
+  const seedAccount = async (uid: string, status: string) =>
+    env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', uid), { uid, status }));
+
+  it('an approved account grants teacher access without any allowlist entry', async () => {
+    await assertFails(createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345')); // Google email alone: nothing
+    await seedAccount('tA', 'pending');
+    await assertFails(createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345')); // pending is not enough
+    await seedAccount('tA', 'approved');
+    await assertSucceeds(createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345'));
+  });
+
+  it('suspended or rejected accounts lose access even if the legacy allowlist still lists them', async () => {
+    await seedAllowlist('a@school.org');
+    await createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345');
+    await seedAccount('tA', 'suspended');
+    await assertFails(getDoc(doc(teacherA(), 'classrooms', 'c1')));
+    await assertFails(createClassroom(teacherA(), 'tA', 'c2', 'ABCD2346'));
+    await seedAccount('tA', 'rejected');
+    await assertFails(getDoc(doc(teacherA(), 'classrooms', 'c1')));
+    await seedAccount('tA', 'approved'); // restore
+    await assertSucceeds(getDoc(doc(teacherA(), 'classrooms', 'c1')));
+  });
+
+  it('nobody can write a teacher account from a client: no self-approval, no role escalation', async () => {
+    await assertFails(setDoc(doc(teacherA(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved' }));
+    await seedAccount('tA', 'pending');
+    await assertFails(updateDoc(doc(teacherA(), 'teacherAccounts', 'tA'), { status: 'approved' }));
+    await assertFails(setDoc(doc(student('s1'), 'teacherAccounts', 's1'), { uid: 's1', status: 'approved' }));
+    await assertFails(deleteDoc(doc(teacherA(), 'teacherAccounts', 'tA')));
+  });
+
+  it('a teacher can read only their own account; accounts cannot be listed', async () => {
+    await seedAccount('tA', 'pending');
+    await seedAccount('tB', 'approved');
+    await assertSucceeds(getDoc(doc(teacherA(), 'teacherAccounts', 'tA')));
+    await assertFails(getDoc(doc(teacherA(), 'teacherAccounts', 'tB')));
+    await assertFails(getDocs(collection(teacherA(), 'teacherAccounts')));
+  });
+
+  it('administrator list, platform settings and the audit log are closed to every client', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'platformAdmins', 'a@school.org'), { by: 'console' });
+      await setDoc(doc(ctx.firestore(), 'platform', 'settings'), { maintenanceMode: false });
+      await setDoc(doc(ctx.firestore(), 'adminAudit', 'x'), { action: 'x' });
+    });
+    for (const [c, d] of [['platformAdmins', 'a@school.org'], ['platform', 'settings'], ['adminAudit', 'x']] as const) {
+      await assertFails(getDoc(doc(teacherA(), c, d)));
+      await assertFails(setDoc(doc(teacherA(), c, d), { x: 1 }));
+      await assertFails(setDoc(doc(student('s1'), c, d), { x: 1 }));
+    }
+  });
+});
