@@ -11,6 +11,7 @@ export default function StudentFlow({ cloud, user }: { cloud: Cloud; user: Cloud
   const [code, setCode] = useState('');
   const [nickname, setNickname] = useState('');
 
+  const testAccounts = !!cloud.devClock; // only present when the app is pointed at the Firebase emulators
   const uid = user?.uid;
   const refresh = useCallback(() => run(async () => setMine(await cloud.student.listMyClassrooms())), [cloud, run]);
   useEffect(() => {
@@ -20,8 +21,11 @@ export default function StudentFlow({ cloud, user }: { cloud: Cloud; user: Cloud
 
   const join = () =>
     run(async () => {
-      // The student identity is created the first time it is needed, then restored automatically on later visits.
-      if (!user) await cloud.auth.signInAnonymously();
+      // Production students sign in with Google first. A temporary device account exists only against the emulators (development).
+      if (!user) {
+        if (!testAccounts) throw new Error('Sign in with Google first.');
+        await cloud.auth.signInAnonymously();
+      }
       const joined = await cloud.student.requestJoin(code, nickname);
       setMine(await cloud.student.listMyClassrooms());
       setOpen(joined);
@@ -45,23 +49,33 @@ export default function StudentFlow({ cloud, user }: { cloud: Cloud; user: Cloud
           </ul>
         </Card>
       )}
-      <Card title={mine && mine.length ? 'Join another classroom' : 'Join your classroom'}>
-        <label className="field">
-          Classroom code
-          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH" autoCapitalize="characters" autoComplete="off" />
-        </label>
-        <label className="field">
-          Your nickname
-          <input value={nickname} maxLength={24} onChange={(e) => setNickname(e.target.value)} placeholder="Not your full name" autoComplete="off" />
-        </label>
-        <p className="muted small">Use a nickname your teacher will recognize. We do not ask for your full name, email, or birthday.</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy || !code.trim() || !nickname.trim()} onClick={join}>Join</button>
-      </Card>
       {!user && (
-        <Card title="Already joined before?">
-          <p className="muted small">If you linked a Google account to your student account, sign in to get your classroom back on this device.</p>
-          <button disabled={busy} onClick={() => run(() => cloud.auth.signInWithGoogle())}>Sign in with Google</button>
+        <Card title="Student login">
+          <ol className="muted small" style={{ paddingLeft: 18 }}>
+            <li><strong>Sign in with your school Google account.</strong></li>
+            <li>Enter the class code your teacher gave you.</li>
+            <li>Choose a nickname.</li>
+          </ol>
+          <p className="muted small">Math Boss only asks Google for your basic sign-in identity. It does not ask for your Drive, Gmail, contacts or Classroom.</p>
+          <button className="primary" disabled={busy} onClick={() => run(() => cloud.auth.signInWithGoogle())}>Sign in with Google</button>
+          <p className="muted small">If your school account will not sign in, your district may need to approve Math Boss first. Ask your teacher or technology coordinator.</p>
+          {testAccounts && <p className="notice small">Development only: <button onClick={() => run(() => cloud.auth.signInAnonymously())}>Use a temporary test account</button></p>}
+          {error && <p className="error" role="alert">{error}</p>}
+        </Card>
+      )}
+      {user && (
+        <Card title={mine && mine.length ? 'Join another classroom' : 'Join your classroom'}>
+          <label className="field">
+            Classroom code
+            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH" autoCapitalize="characters" autoComplete="off" />
+          </label>
+          <label className="field">
+            Your classroom nickname
+            <input value={nickname} maxLength={24} onChange={(e) => setNickname(e.target.value)} placeholder="Not your full name" autoComplete="off" />
+          </label>
+          <p className="muted small">Use a nickname your teacher will recognize. We do not ask for your full name, birthday or address.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="primary" disabled={busy || !code.trim() || !nickname.trim()} onClick={join}>Join</button>
         </Card>
       )}
       {user && <AccountCard cloud={cloud} user={user} />}

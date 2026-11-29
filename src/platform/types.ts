@@ -14,6 +14,17 @@ export const ORGANIZATION_TYPES: OrganizationType[] = ['public-school', 'private
 /** Where a teacher account came from. `allowlist` accounts are the pre-registration pilot teachers, preserved as approved. */
 export type TeacherSource = 'registration' | 'allowlist';
 
+/** School / district authorization record kept on the teacher account. A teacher ticking a box never sets this: only an administrator does. */
+export type DpaStatus = 'none' | 'in-review' | 'signed';
+export const DPA_STATUSES: DpaStatus[] = ['none', 'in-review', 'signed'];
+export interface SchoolAuthorization {
+  status: 'none' | 'authorized' | 'revoked';
+  dpaStatus: DpaStatus;
+  /** Which version of the (draft, legally reviewed) data privacy agreement was signed, e.g. "2026-draft-1". Free text, administrator-set. */
+  dpaVersion: string;
+  updatedAt: number;
+}
+
 export type PlanId = 'free' | 'professional' | 'school';
 export const PLAN_IDS: PlanId[] = ['free', 'professional', 'school'];
 
@@ -29,6 +40,12 @@ export interface TeacherAccount {
   source: TeacherSource;
   /** Server-assigned. Not a payment field: changing it needs the platform administrator. See src/platform/entitlements.ts. */
   plan: PlanId;
+  /**
+   * May this teacher's classrooms enroll STUDENTS? Enforced by firestore.rules on membership create. Pilot (allowlist) teachers keep it true so
+   * nothing existing breaks; new registrations start false until an administrator records school authorization.
+   */
+  enrollmentAuthorized: boolean;
+  schoolAuth: SchoolAuthorization;
   /** Per-teacher overrides set by a platform administrator (null = use the plan's limit). */
   limits: { maxClasses: number | null; maxStudentsPerClass: number | null };
   requestedAt: number;
@@ -82,7 +99,7 @@ export interface TeacherStatusReply {
   /** True when the caller may act as a teacher right now (approved, or a legacy allowlisted account that is not suspended). */
   active: boolean;
   isPlatformAdmin: boolean;
-  account: Pick<TeacherAccount, 'schoolName' | 'organizationType' | 'status' | 'plan' | 'requestedAt' | 'decidedAt' | 'decisionReason'> | null;
+  account: Pick<TeacherAccount, 'schoolName' | 'organizationType' | 'status' | 'plan' | 'requestedAt' | 'decidedAt' | 'decisionReason' | 'enrollmentAuthorized'> | null;
   registrationOpen: boolean;
 }
 export interface AdminSetStatusReq {
@@ -104,6 +121,8 @@ export interface AdminTeacherRow {
   source: TeacherSource;
   plan: PlanId;
   limits: TeacherAccount['limits'];
+  enrollmentAuthorized: boolean;
+  schoolAuth: SchoolAuthorization;
   requestedAt: number;
   decidedAt: number | null;
 }
@@ -118,4 +137,12 @@ export interface AdminSettingsReq {
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
   maxRegistrationsPerDay?: number;
+}
+export interface AdminSchoolAuthReq {
+  targetUid: string;
+  /** true = authorize student enrollment for this teacher's classrooms; false = revoke. */
+  authorized: boolean;
+  dpaStatus: DpaStatus;
+  dpaVersion?: string;
+  reason?: string;
 }

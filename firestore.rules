@@ -44,6 +44,13 @@ service cloud.firestore {
         );
     }
 
+    // Student enrollment is limited to teachers a platform administrator has authorized (school / district authorization on record).
+    // Pilot teachers carry enrollmentAuthorized == true. A teacher with NO account document yet can only be a pre-registration pilot
+    // teacher (class creation requires approval or the allowlist), so existing classrooms keep working until an administrator revokes.
+    function studentEnrollmentAllowed(ownerUid) {
+      return !exists(teacherAccountPath(ownerUid)) || get(teacherAccountPath(ownerUid)).data.enrollmentAuthorized == true;
+    }
+
     function classroomPath(cid) {
       return /databases/$(database)/documents/classrooms/$(cid);
     }
@@ -172,6 +179,7 @@ service cloud.firestore {
           && request.resource.data.displayName.size() >= 2
           && request.resource.data.displayName.size() <= 24
           && get(classroomPath(cid)).data.status == 'active'
+          && studentEnrollmentAllowed(get(classroomPath(cid)).data.ownerUid)
           && request.resource.data.joinCode == get(classroomPath(cid)).data.joinCode
           && request.resource.data.status == (get(classroomPath(cid)).data.joinApproval == 'auto' ? 'active' : 'pending')
           && request.resource.data.requestedAt == request.time;

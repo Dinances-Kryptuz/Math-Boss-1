@@ -4,9 +4,10 @@ import { toCloudError } from '../../cloud/errors';
 import type { Cloud, CloudUser } from '../../cloud/types';
 import StudentFlow from './StudentFlow';
 import TeacherFlow from './TeacherFlow';
+import OwnerDashboard from './OwnerDashboard';
 
 interface Props {
-  role: 'teacher' | 'student';
+  role: 'teacher' | 'student' | 'owner';
   onBack: () => void;
 }
 
@@ -41,7 +42,7 @@ export default function CloudApp({ role, onBack }: Props) {
     <div className="app">
       <header>
         <h1>⚔️ Math Boss</h1>
-        <span className="badge">{role === 'teacher' ? 'Teacher' : 'Student'} · Firebase</span>
+        <span className="badge">{role === 'teacher' ? 'Teacher' : role === 'owner' ? 'Platform' : 'Student'} · Firebase</span>
         <nav>
           <button onClick={onBack}>← Back</button>
         </nav>
@@ -49,6 +50,7 @@ export default function CloudApp({ role, onBack }: Props) {
       {loadError && <p className="error" role="alert">{loadError}</p>}
       {!loadError && (!cloud || !authReady) && <p className="muted">Connecting…</p>}
       {cloud && authReady && role === 'teacher' && <TeacherFlow cloud={cloud} user={user} />}
+      {cloud && authReady && role === 'owner' && <OwnerDashboard cloud={cloud} user={user} />}
       {cloud && authReady && role === 'student' && <StudentFlow cloud={cloud} user={user} />}
     </div>
   );

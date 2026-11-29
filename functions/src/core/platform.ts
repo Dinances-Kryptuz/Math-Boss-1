@@ -5,9 +5,11 @@ import { randomBytes } from 'node:crypto';
 import { initialPlanFor, isTeacherActive } from '../../../src/platform/entitlements';
 import {
   DEFAULT_PLATFORM_SETTINGS,
+  DPA_STATUSES,
   ORGANIZATION_TYPES,
   PLAN_IDS,
   type AdminListReq,
+  type AdminSchoolAuthReq,
   type AdminSetLimitsReq,
   type AdminSetStatusReq,
   type AdminSettingsReq,
@@ -142,6 +144,7 @@ export class PlatformService {
             requestedAt: account.requestedAt,
             decidedAt: account.decidedAt,
             decisionReason: account.decidedBy ? account.decisionReason : '',
+            enrollmentAuthorized: account.enrollmentAuthorized === true,
           }
         : null,
     };
@@ -151,6 +154,8 @@ export class PlatformService {
     return {
       uid, email, displayName: '', schoolName: '', organizationType: 'other', note: '',
       status: 'approved', source: 'allowlist', plan: initialPlanFor(),
+      enrollmentAuthorized: true, // pilot teachers keep student enrollment (no destructive change to existing classrooms)
+      schoolAuth: { status: 'none', dpaStatus: 'none', dpaVersion: '', updatedAt: now },
       limits: { maxClasses: null, maxStudentsPerClass: null },
       requestedAt: now, decidedAt: now, decidedBy: 'allowlist-migration', decisionReason: 'Pilot teacher preserved from the allowlist.', updatedAt: now,
     };
@@ -189,7 +194,8 @@ export class PlatformService {
       tx.set(platformPath.counter, { day, count: count + 1 });
       const a: TeacherAccount = {
         uid: who.uid, email: who.email, displayName, schoolName, organizationType: r.organizationType as TeacherAccount['organizationType'], note,
-        status: 'pending', source: 'registration', plan: initialPlanFor(), limits: { maxClasses: null, maxStudentsPerClass: null },
+        status: 'pending', source: 'registration', plan: initialPlanFor(),
+        enrollmentAuthorized: false, schoolAuth: { status: 'none', dpaStatus: 'none', dpaVersion: '', updatedAt: now }, limits: { maxClasses: null, maxStudentsPerClass: null },
         requestedAt: now, decidedAt: null, decidedBy: null, decisionReason: '', updatedAt: now,
       };
       tx.set(platformPath.account(who.uid), a as unknown as Doc);
@@ -224,6 +230,34 @@ export class PlatformService {
       tx.set(platformPath.account(target), { ...a, status: next, decidedAt: now, decidedBy: who.uid, decisionReason: reason, updatedAt: now } as unknown as Doc);
       this.audit(tx, now, who, `teacher.${next}`, target, { from: a.status, to: next, reason: reason || null });
       return { ok: true as const, status: next };
+    });
+  }
+
+  /**
+   * Records school / district authorization for a teacher's classrooms and flips student enrollment accordingly. Only an administrator can
+   * do this, only for an APPROVED teacher, and every change (including revocation) is audited. Revocation stops NEW enrollment; existing
+   * members keep their records until a deletion/removal workflow is run (see docs/PRIVACY_ARCHITECTURE.md).
+   */
+  async adminSetSchoolAuthorization(caller: Caller, req: AdminSchoolAuthReq): Promise<{ ok: true; enrollmentAuthorized: boolean }> {
+    const r = strictKeys(req, ['targetUid', 'authorized', 'dpaStatus', 'dpaVersion', 'reason']);
+    if (typeof r.targetUid !== 'string' || !UID.test(r.targetUid)) throw new ServiceError('invalid-argument', 'Invalid teacher.');
+    if (typeof r.authorized !== 'boolean') throw new ServiceError('invalid-argument', 'authorized must be true or false.');
+    if (typeof r.dpaStatus !== 'string' || !DPA_STATUSES.includes(r.dpaStatus as never)) throw new ServiceError('invalid-argument', 'Invalid agreement status.');
+    const dpaVersion = text(r.dpaVersion, 40, 'Agreement version');
+    const reason = text(r.reason, PLATFORM_LIMITS.maxReason, 'Reason');
+    if (r.authorized && r.dpaStatus !== 'signed') throw new ServiceError('failed-precondition', 'Student enrollment needs a signed data privacy agreement on record.');
+    if (r.authorized && !dpaVersion) throw new ServiceError('invalid-argument', 'Record the agreement version.');
+    return this.store.runTransaction(async (tx) => {
+      const who = await this.requireAdmin(tx, caller);
+      const cur = await tx.get<Doc>(platformPath.account(r.targetUid as string));
+      if (!cur) throw new ServiceError('not-found', 'No such teacher account.');
+      const a = cur as unknown as TeacherAccount;
+      if (r.authorized && a.status !== 'approved') throw new ServiceError('failed-precondition', 'Only approved teachers can be authorized for student enrollment.');
+      const now = await this.deps.clock(tx);
+      const schoolAuth = { status: r.authorized ? ('authorized' as const) : a.schoolAuth?.status === 'authorized' || a.enrollmentAuthorized ? ('revoked' as const) : ('none' as const), dpaStatus: r.dpaStatus as never, dpaVersion, updatedAt: now };
+      tx.set(platformPath.account(a.uid), { ...a, enrollmentAuthorized: r.authorized, schoolAuth, updatedAt: now } as unknown as Doc);
+      this.audit(tx, now, who, r.authorized ? 'school.authorized' : 'school.revoked', a.uid, { dpaStatus: r.dpaStatus as string, dpaVersion: dpaVersion || null, reason: reason || null });
+      return { ok: true as const, enrollmentAuthorized: r.authorized as boolean };
     });
   }
 
@@ -266,7 +300,7 @@ export class PlatformService {
         .slice(0, limit)
         .map(([, a]) => ({
           uid: a.uid, email: a.email, displayName: a.displayName, schoolName: a.schoolName, organizationType: a.organizationType,
-          status: a.status, source: a.source, plan: a.plan, limits: a.limits, requestedAt: a.requestedAt, decidedAt: a.decidedAt,
+          status: a.status, source: a.source, plan: a.plan, limits: a.limits, enrollmentAuthorized: a.enrollmentAuthorized === true, schoolAuth: a.schoolAuth ?? { status: 'none', dpaStatus: 'none', dpaVersion: '', updatedAt: 0 }, requestedAt: a.requestedAt, decidedAt: a.decidedAt,
         }))
         .sort((x, y) => y.requestedAt - x.requestedAt);
       return { teachers, truncated: rows.length > limit };

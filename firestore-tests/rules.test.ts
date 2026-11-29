@@ -463,3 +463,17 @@ describe('teacher accounts and platform administration (rules)', () => {
     }
   });
 });
+
+describe('student enrollment authorization (rules)', () => {
+  it('students can join only classrooms whose teacher is authorized; pilot teachers without an account doc keep working', async () => {
+    await seedAllowlist('a@school.org');
+    await createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345');
+    await assertSucceeds(requestJoin(student('s1'), 's1', 'c1', 'ABCD2345')); // legacy pilot teacher, no account doc
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved', enrollmentAuthorized: false }));
+    await assertFails(requestJoin(student('s2'), 's2', 'c1', 'ABCD2345')); // approved teacher, school not yet authorized
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved', enrollmentAuthorized: true }));
+    await assertSucceeds(requestJoin(student('s2'), 's2', 'c1', 'ABCD2345'));
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved', enrollmentAuthorized: false }));
+    await assertFails(requestJoin(student('s3'), 's3', 'c1', 'ABCD2345')); // revoked
+  });
+});

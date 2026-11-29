@@ -194,3 +194,35 @@ describe('game service integration', () => {
     assert.equal(res.ok, true);
   });
 });
+
+describe('school authorization and student enrollment', () => {
+  it('new registrations start without enrollment; only an administrator with a signed agreement can authorize, revoke is audited', async () => {
+    const { svc, store } = make();
+    const t = google('t1', 't1@school.org');
+    await svc.registerTeacher(t, reg);
+    assert.equal(store.peek<{ enrollmentAuthorized: boolean }>('teacherAccounts/t1')!.enrollmentAuthorized, false);
+    const base = { targetUid: 't1', authorized: true, dpaStatus: 'signed' as const, dpaVersion: '2026-draft-1' };
+    await assert.rejects(svc.adminSetSchoolAuthorization(t, base), { code: 'permission-denied' }); // a teacher ticking a box is not authorization
+    await assert.rejects(svc.adminSetSchoolAuthorization(ADMIN, base), { code: 'failed-precondition' }); // not approved yet
+    await svc.adminSetTeacherStatus(ADMIN, { targetUid: 't1', status: 'approved' });
+    await assert.rejects(svc.adminSetSchoolAuthorization(ADMIN, { ...base, dpaStatus: 'in-review' }), { code: 'failed-precondition' });
+    await assert.rejects(svc.adminSetSchoolAuthorization(ADMIN, { ...base, dpaVersion: '' }), { code: 'invalid-argument' });
+    await svc.adminSetSchoolAuthorization(ADMIN, base);
+    const a = store.peek<{ enrollmentAuthorized: boolean; schoolAuth: { status: string; dpaVersion: string } }>('teacherAccounts/t1')!;
+    assert.equal(a.enrollmentAuthorized, true);
+    assert.equal(a.schoolAuth.status, 'authorized');
+    await svc.adminSetSchoolAuthorization(ADMIN, { targetUid: 't1', authorized: false, dpaStatus: 'none', reason: 'agreement lapsed' });
+    const b = store.peek<{ enrollmentAuthorized: boolean; schoolAuth: { status: string } }>('teacherAccounts/t1')!;
+    assert.equal(b.enrollmentAuthorized, false);
+    assert.equal(b.schoolAuth.status, 'revoked');
+    const actions = (await svc.adminListAudit(ADMIN)).map((e) => e.action);
+    assert.ok(actions.includes('school.authorized') && actions.includes('school.revoked'));
+  });
+
+  it('pilot (allowlist) teachers keep enrollment', async () => {
+    const { svc, store } = make();
+    store.seed('teacherAllowlist/old@school.org', {});
+    await svc.myTeacherStatus(google('old1', 'old@school.org'));
+    assert.equal(store.peek<{ enrollmentAuthorized: boolean }>('teacherAccounts/old1')!.enrollmentAuthorized, true);
+  });
+});

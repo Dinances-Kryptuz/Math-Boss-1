@@ -55,6 +55,7 @@ export const mbTeacherStatus = onCall(opts, (req) => guard(() => platform.myTeac
 export const mbRegisterTeacher = onCall(opts, (req) => guard(() => platform.registerTeacher(callerOf(req), req.data)));
 export const mbAdminListTeachers = onCall(opts, (req) => guard(() => platform.adminListTeachers(callerOf(req), req.data ?? {})));
 export const mbAdminSetTeacherStatus = onCall(opts, (req) => guard(() => platform.adminSetTeacherStatus(callerOf(req), req.data)));
+export const mbAdminSetSchoolAuth = onCall(opts, (req) => guard(() => platform.adminSetSchoolAuthorization(callerOf(req), req.data)));
 export const mbAdminSetLimits = onCall(opts, (req) => guard(() => platform.adminSetLimits(callerOf(req), req.data)));
 export const mbAdminGetSettings = onCall(opts, (req) => guard(() => platform.adminGetSettings(callerOf(req))));
 export const mbAdminSetSettings = onCall(opts, (req) => guard(() => platform.adminSetSettings(callerOf(req), req.data)));

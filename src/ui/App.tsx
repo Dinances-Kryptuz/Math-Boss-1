@@ -4,11 +4,12 @@ import { demoOffered } from '../cloud/access';
 import { DEMO_STORAGE_KEY, resolveMode } from '../cloud/mode';
 import { devTools } from './devTools';
 import GameWorkspace from './GameWorkspace';
+import Site from './site/Site';
 
 // The Firebase screens (and the Firebase SDK behind them) load only when someone chooses a Firebase flow.
 const CloudApp = lazy(() => import('./cloud/CloudApp'));
 
-type Screen = 'entry' | 'demo' | 'teacher' | 'student';
+type Screen = 'entry' | 'demo' | 'teacher' | 'student' | 'owner';
 
 export default function App() {
   const mode = useMemo(() => resolveMode(viteEnv), []);
@@ -37,31 +38,15 @@ export default function App() {
 
   if (screen === 'entry') {
     return (
-      <div className="app">
-        <header>
-          <h1>⚔️ Math Boss</h1>
-          <span className="badge">Pilot</span>
-        </header>
-        <div className="entry-grid">
-          <section className="card">
-            <h2>I'm a teacher</h2>
-            <p className="muted">Sign in with your Google account to create and manage classrooms.</p>
-            <button className="primary" onClick={() => setScreen('teacher')}>Teacher sign in</button>
-          </section>
-          <section className="card">
-            <h2>I'm a student</h2>
-            <p className="muted">Enter the code from your teacher to join your classroom.</p>
-            <button className="primary" onClick={() => setScreen('student')}>Join a classroom</button>
-          </section>
-          {showDemo && (
-            <section className="card">
-              <h2>Try the demo</h2>
-              <p className="muted">Play the simulated class on this device. No account, nothing is shared. (Development builds only.)</p>
-              <button onClick={() => setScreen('demo')}>Open demo</button>
-            </section>
-          )}
-        </div>
-      </div>
+      <Site
+        firebaseAvailable={mode.available === 'firebase'}
+        showDemo={showDemo}
+        supportEmail={(viteEnv.VITE_SUPPORT_EMAIL ?? '').trim()}
+        onTeacher={() => setScreen('teacher')}
+        onStudent={() => setScreen('student')}
+        onDemo={() => setScreen('demo')}
+        onOwner={() => setScreen('owner')}
+      />
     );
   }
 

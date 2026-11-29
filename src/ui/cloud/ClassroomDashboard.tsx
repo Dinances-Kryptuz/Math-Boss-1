@@ -3,6 +3,7 @@ import { ALL_SKILLS } from '../../game/questions';
 import type { Classroom, Cloud, RosterEntry } from '../../cloud/types';
 import { practiceStorageKey } from '../../cloud/mode';
 import { GRADE_LEVELS, formatJoinCode, validateClassroomInput } from '../../cloud/validation';
+import { rosterCsv } from '../../platform/csv';
 import { Card } from '../components';
 import GameWorkspace from '../GameWorkspace';
 import ClockPanel from './ClockPanel';
@@ -18,25 +19,26 @@ interface Props {
   classroom: Classroom;
   onUpdated: (c: Classroom) => void;
   onBack: () => void;
+  initialTab?: Tab;
 }
 
-export default function ClassroomDashboard({ cloud, classroom, onUpdated, onBack }: Props) {
-  const [tab, setTab] = useState<Tab>('roster');
+export default function ClassroomDashboard({ cloud, classroom, onUpdated, onBack, initialTab }: Props) {
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'roster');
   return (
     <div className="stack">
       <Card>
         <div className="row wrap">
-          <button onClick={onBack}>← My classrooms</button>
+          <button onClick={onBack}>← All classes</button>
           <h2 style={{ margin: 0 }}>{classroom.name}</h2>
           <span className={`tag ${classroom.status}`}>{classroom.status}</span>
         </div>
         <nav className="subtabs" aria-label="Classroom sections">
           {(
             [
-              ['roster', 'Roster & join code'],
+              ['roster', 'Students & join code'],
               ['report', 'Battle Report (live)'],
-              ['settings', 'Settings'],
-              ['preview', 'Demo gameplay'],
+              ['settings', 'Curriculum & settings'],
+              ['preview', 'Simulated practice'],
             ] as [Tab, string][]
           ).map(([key, label]) => (
             <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
@@ -75,7 +77,22 @@ function Roster({ cloud, classroom, onUpdated }: { cloud: Cloud; classroom: Clas
     load();
   }, [load]);
 
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<'all' | 'active' | 'pending' | 'removed'>('all');
+  const [sort, setSort] = useState<'name' | 'coins'>('name');
   const pending = roster?.filter((r) => r.status === 'pending') ?? [];
+  const shown = (roster ?? [])
+    .filter((r) => (filter === 'all' || r.status === filter) && r.displayName.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => (sort === 'coins' ? (b.player?.coins ?? -1) - (a.player?.coins ?? -1) : a.displayName.localeCompare(b.displayName)));
+  const exportCsv = () => {
+    const csv = rosterCsv((roster ?? []).map((r) => ({ displayName: r.displayName, status: r.status, coins: r.player?.coins ?? null, lifetimeCoins: r.player?.lifetimeCoins ?? null, upgrades: r.player?.upgrades ?? null })));
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${classroom.name.replace(/[^A-Za-z0-9_-]+/g, '-')}-roster.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   return (
     <>
       <Card title="Join code">
@@ -97,8 +114,22 @@ function Roster({ cloud, classroom, onUpdated }: { cloud: Cloud; classroom: Clas
       <Card title={`Students${roster ? ` (${roster.filter((r) => r.status === 'active').length} active)` : ''}`}>
         {pending.length > 0 && <p className="notice">{pending.length} student(s) waiting for approval.</p>}
         {roster && roster.length === 0 && <p className="muted">No one has asked to join yet.</p>}
+        {roster && roster.length > 0 && (
+          <div className="row wrap" role="search" aria-label="Filter students">
+            <label className="field">Search<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nickname" /></label>
+            <label className="field">Show
+              <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
+                <option value="all">Everyone</option><option value="active">Active</option><option value="pending">Waiting</option><option value="removed">Removed</option>
+              </select>
+            </label>
+            <label className="field">Sort by
+              <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="name">Nickname</option><option value="coins">Coins</option></select>
+            </label>
+          </div>
+        )}
+        {roster && roster.length > 0 && shown.length === 0 && <p className="muted">No students match.</p>}
         <ul className="list">
-          {roster?.map((r) => (
+          {shown.map((r) => (
             <li key={r.uid}>
               <span>
                 <strong>{r.displayName}</strong> <span className={`tag ${r.status}`}>{r.status}</span>
@@ -111,8 +142,15 @@ function Roster({ cloud, classroom, onUpdated }: { cloud: Cloud; classroom: Clas
                   </button>
                 )}
                 {r.status !== 'removed' && (
-                  <button disabled={busy} onClick={() => run(async () => { await cloud.teacher.setMemberStatus(classroom.id, r, 'removed'); await load(); })}>
-                    Remove
+                  <button
+                    disabled={busy}
+                    title="Removes this student from the class. Their account is not deleted."
+                    onClick={() => {
+                      if (confirm(`Remove ${r.displayName} from this class?\n\nThey lose access to this class and stop adding damage. Their Math Boss account is NOT deleted, and you can restore them later.`))
+                        run(async () => { await cloud.teacher.setMemberStatus(classroom.id, r, 'removed'); await load(); });
+                    }}
+                  >
+                    Remove from class
                   </button>
                 )}
               </span>
@@ -121,6 +159,7 @@ function Roster({ cloud, classroom, onUpdated }: { cloud: Cloud; classroom: Clas
         </ul>
         <div className="row">
           <button onClick={() => load()} disabled={busy}>Refresh</button>
+          <button onClick={exportCsv} disabled={!roster || roster.length === 0}>Export roster (CSV)</button>
         </div>
         {error && <p className="error" role="alert">{error}</p>}
       </Card>
