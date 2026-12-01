@@ -2,7 +2,7 @@
 // The browser sends intents (an answer, an upgrade key, a donation amount) and never results: it cannot supply coins,
 // damage, attempt counts, rewards or timestamps. See functions/src/core/service.ts for the enforcement.
 import type { CampaignState } from '../game/campaign';
-import type { ProjectKey, SkillKey, QuestionDifficulty, UpgradeKey, Upgrades } from '../game/types';
+import type { ProjectKey, QuestionDifficulty, UpgradeKey, Upgrades } from '../game/types';
 
 export const FUNCTION_NAMES = {
   sync: 'mbSync',
@@ -18,6 +18,10 @@ export const FUNCTION_NAMES = {
   regenerateJoinCode: 'mbRegenerateJoinCode',
   restoreClassroom: 'mbRestoreClassroom',
   classroomReport: 'mbClassroomReport',
+  questionBank: 'mbQuestionBank',
+  saveQuestion: 'mbSaveQuestion',
+  saveOutline: 'mbSaveOutline',
+  previewQuestions: 'mbPreviewQuestions',
   exportReport: 'mbExportReport',
   previewJoinCode: 'mbPreviewJoinCode',
   joinClassroom: 'mbJoinClassroom',
@@ -37,6 +41,19 @@ export interface PlayerWeek {
   firstTry: number;
   currentWrong: number;
   bonus: Record<string, { choice: number; correct: boolean }>;
+  /** The question currently issued to this student (PR #15). A reference only, never an answer: the student can read this document. */
+  issued?: IssuedRef;
+}
+
+/** Pins the question a student is working on, so curriculum or question edits never swap it mid-attempt. */
+export interface IssuedRef {
+  index: number;
+  kind: 'b' | 'c'; // built-in generator template | teacher-created question
+  tpl: string; // template id, or teacher question id
+  seed: number; // generator seed (built-in only)
+  d: 'easy' | 'medium' | 'hard';
+  v: number; // content version (built-in) or question version (teacher)
+  recent: string[]; // last few template/question ids, to avoid near repeats
 }
 
 export interface OpRecord {
@@ -79,11 +96,13 @@ export interface PlayerView {
 /** A Daily Review or Bonus question as the student sees it: no answer, no hints, no internal seed. */
 export interface PublicQuestion {
   id: string;
-  skill: SkillKey;
+  skill: string;
+  /** Human label for `skill` (curriculum questions); legacy questions leave it out and the client uses its own labels. */
+  skillLabel?: string;
   difficulty: QuestionDifficulty;
   type: 'numeric' | 'choice';
   prompt: string;
-  choices?: number[];
+  choices?: Array<number | string>;
 }
 
 export interface PublicBonus {
@@ -114,7 +133,7 @@ export interface UpgradeReq extends SyncReq { requestId: string; key: UpgradeKey
 export interface DonateReq extends SyncReq { requestId: string; project: ProjectKey; amount: number }
 
 export type DailyReply = Reply<StateReply & { question: PublicQuestion | null; index: number; wrongCount: number }>;
-export type SubmitDailyReply = Reply<StateReply & ({ correct: true; coins: number; attempts: number } | { correct: false; hint: string; wrongCount: number })>;
+export type SubmitDailyReply = Reply<StateReply & ({ correct: true; coins: number; attempts: number; explanation?: string } | { correct: false; hint: string; wrongCount: number })>;
 export type BonusListReply = Reply<StateReply & { enabled: boolean; questions: PublicBonus[] }>;
 export type SubmitBonusReply = Reply<StateReply & { correct: boolean; coins: number; explanation: string }>;
 export type UpgradeReply = Reply<StateReply & { cost: number; level: number }>;

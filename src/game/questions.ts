@@ -201,7 +201,7 @@ function makeChoices(rng: Rng, answer: number): number[] {
   return shuffle(rng, chosen);
 }
 
-function pickDifficulty(rng: Rng, preset: DifficultyPreset): QuestionDifficulty {
+export function pickDifficulty(rng: Rng, preset: DifficultyPreset): QuestionDifficulty {
   const w = DIFFICULTY_PRESETS[preset];
   const r = rng();
   if (r < w.easy) return 'easy';

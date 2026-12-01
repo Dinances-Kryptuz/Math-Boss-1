@@ -7,6 +7,10 @@ import { defaultSettings } from '../../../src/game/sample';
 import type { Settings } from '../../../src/game/types';
 import type { PlayerDoc } from '../../../src/cloud/multiplayerTypes';
 import { staticBonusBank } from './bonusBank';
+import { GEN_BY_ID } from '../../../src/curriculum/gen';
+import { makeG, F } from '../../../src/curriculum/gen/kit';
+import { add, rat } from '../../../src/curriculum/rational';
+import { mulberry32 } from '../../../src/game/rng';
 import { GameService, normalizeSettings, type Caller } from './service';
 import { DEV_BANK } from './testBank';
 import { MemoryStore } from './store';
@@ -78,6 +82,22 @@ export function setup(opts: { students?: number; tz?: string; settings?: Partial
       const d = await svc.getDaily(room.as(uid), { classroomId: cid, requestId: room.rid() });
       if (!d.ok || !d.question) throw new Error('no question');
       const settings = { ...defaultSettings(), ...(opts.settings ?? {}) };
+      const issued = store.peek<PlayerDoc>(`classrooms/${cid}/players/${uid}`)?.week?.issued;
+      if (issued && issued.index === d.index) {
+        // Curriculum classroom: derive the answer the same way the server does, from the pinned reference.
+        let right: string; let choices: string[] | undefined;
+        if (issued.kind === 'b') {
+          const q = GEN_BY_ID.get(issued.tpl)!.make(makeG(mulberry32(issued.seed)), issued.d);
+          right = typeof q.answer === 'string' ? q.answer : F(q.answer);
+          choices = q.choices;
+          if (!correct) return { index: d.index, answer: choices ? choices.find((c) => c !== right)! : F(add(q.answer as never, rat(1))) };
+        } else {
+          const snap = store.peek<{ answer: string; choices?: string[] }>(`teacherQuestions/${TEACHER.uid}/q/${issued.tpl}/v/${issued.v}`)!;
+          right = snap.answer; choices = snap.choices;
+          if (!correct) return { index: d.index, answer: choices ? choices.find((c) => c !== right)! : String(Number(right) + 1) };
+        }
+        return { index: d.index, answer: right };
+      }
       const q = generateDailyQuestion({ studentId: `${SALT}:${uid}`, weekIndex: d.campaign.weekIndex, index: d.index, preset: settings.difficultyPreset, skills: settings.skills });
       return { index: d.index, answer: String(correct ? q.answer : q.answer + 1) };
     },

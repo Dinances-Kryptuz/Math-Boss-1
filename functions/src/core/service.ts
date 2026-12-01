@@ -25,7 +25,7 @@ import {
   type SettleContext,
 } from '../../../src/game/campaign';
 import { coinsForAttempts } from '../../../src/game/actions';
-import { generateDailyQuestion, hintFor, parseAnswer, ALL_SKILLS } from '../../../src/game/questions';
+import { generateDailyQuestion, hintFor, parseAnswer, ALL_SKILLS, SKILL_LABELS } from '../../../src/game/questions';
 import { bonusForWeek, type BonusBankSource } from './bonusBank';
 import { defaultSettings } from '../../../src/game/sample';
 import { isMaxed, upgradeCost } from '../../../src/game/upgrades';
@@ -58,6 +58,7 @@ import type {
 import { isTeacherActive } from '../../../src/platform/entitlements';
 import { activityId, dateKey, recordAttempt, type ActivityDoc, type AttemptEvent } from '../../../src/analytics/metrics';
 import { ServiceError } from './errors';
+import { choose, isCurriculumOn, resolve, type IssuedQuestion } from './issue';
 import type { ClockSource, Doc, DocStore, Tx } from './store';
 
 export interface Caller {
@@ -114,7 +115,16 @@ export function normalizeSettings(raw: unknown): Settings {
     skills: skills.length ? skills : d.skills,
     bossDifficulty: r.bossDifficulty === 'easy' || r.bossDifficulty === 'hard' ? r.bossDifficulty : 'normal',
     bonusEnabled: r.bonusEnabled !== false,
+    ...normalizeCurriculum(r.curriculum),
   };
+}
+
+/** Optional curriculum selection (PR #15). Unknown or malformed ids are dropped; an empty selection means the legacy question engine. */
+function normalizeCurriculum(raw: unknown): { curriculum?: { skills: string[] } } {
+  const skills = (raw && typeof raw === 'object' && Array.isArray((raw as { skills?: unknown }).skills) ? ((raw as { skills: unknown[] }).skills) : [])
+    .filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9._-]{3,80}$/.test(x));
+  const uniq = [...new Set(skills)].slice(0, 200);
+  return uniq.length ? { curriculum: { skills: uniq } } : {};
 }
 
 function exactKeys(req: unknown, allowed: string[]): Record<string, unknown> {
@@ -140,6 +150,7 @@ interface Prep {
   uid: string;
   now: number;
   tz: string;
+  ownerUid: string;
   settings: Settings;
   campaign: CampaignState;
   player: PlayerDoc | null;
@@ -186,8 +197,8 @@ export class GameService {
 
   async getDaily(caller: Caller, req: DailyReq): Promise<DailyReply> {
     const r = exactKeys(req, ['classroomId', 'requestId']);
-    return this.run(caller, r.classroomId as string, 'getDaily', { mutating: false, settle: 'lazy' }, (p) => {
-      const { question, index } = this.currentQuestion(p);
+    return this.run(caller, r.classroomId as string, 'getDaily', { mutating: false, settle: 'lazy' }, async (p) => {
+      const { question, index } = await this.currentQuestion(p);
       return { ok: true, question: question ? publicQuestion(question, p.campaign.weekIndex, index) : null, index, wrongCount: p.player!.week!.currentWrong };
     }) as Promise<DailyReply>;
   }
@@ -196,19 +207,19 @@ export class GameService {
     const r = exactKeys(req, ['classroomId', 'requestId', 'index', 'answer']);
     if (!Number.isInteger(r.index) || (r.index as number) < 0) throw new ServiceError('invalid-argument', 'Invalid question index.');
     if (typeof r.answer !== 'string' || r.answer.length > 32) throw new ServiceError('invalid-argument', 'Invalid answer.');
-    return this.run(caller, r.classroomId as string, 'submitDaily', { mutating: true, requestId: r.requestId as string, settle: 'force' }, (p) => {
+    return this.run(caller, r.classroomId as string, 'submitDaily', { mutating: true, requestId: r.requestId as string, settle: 'force' }, async (p) => {
       const player = p.player!;
       const week = player.week!;
-      const { question, index } = this.currentQuestion(p);
+      const { question, index } = await this.currentQuestion(p);
       if (!question) return fail('no-question', 'No Daily Review question is available right now.');
       if (r.index !== index) return fail('stale', 'That question was already completed. Loading your current question.');
-      const value = parseAnswer(r.answer as string);
-      if (value === null) return fail('not-a-number', 'Please enter a number.');
+      const verdict = question.grade(r.answer as string);
+      if (verdict === 'invalid') return fail('not-a-number', question.type === 'choice' ? 'Please pick one of the choices.' : 'Please enter a number, such as 12, 2.5, -3 or 3/4.');
       const first = week.currentWrong === 0; // no earlier accepted attempt at THIS question
-      if (value !== question.answer) {
+      if (verdict !== 'correct') {
         p.activity = { kind: 'daily', correct: false, first, skill: question.skill, difficulty: question.difficulty };
         week.currentWrong += 1;
-        return { ok: true, correct: false, hint: hintFor(question, week.currentWrong) ?? '', wrongCount: week.currentWrong };
+        return { ok: true, correct: false, hint: question.hint(week.currentWrong), wrongCount: week.currentWrong };
       }
       const attempts = week.currentWrong + 1;
       const coins = coinsForAttempts(attempts);
@@ -224,7 +235,7 @@ export class GameService {
       // Completion: on a scheduled day (the teacher configured >= 1 question for this weekday), every question unlocked so far is done.
       const completed = (p.settings.dailyQuestions[weekdayIndexZ(p.now, p.tz)] ?? 0) > 0 && week.questions >= this.dailyUnlocked(p);
       p.activity = { kind: 'daily', correct: true, first, skill: question.skill, difficulty: question.difficulty, completed };
-      return { ok: true, correct: true, coins, attempts };
+      return { ok: true, correct: true, coins, attempts, ...(question.explanation ? { explanation: question.explanation } : {}) };
     }) as Promise<SubmitDailyReply>;
   }
 
@@ -341,7 +352,7 @@ export class GameService {
 
       const tz = typeof classroom.timezone === 'string' && isValidTimeZone(classroom.timezone) ? classroom.timezone : 'UTC';
       const p: Prep = {
-        tx, cid, uid: sid, now, tz,
+        tx, cid, uid: sid, now, tz, ownerUid: String(classroom.ownerUid ?? ''),
         settings: normalizeSettings(classroom.settings),
         campaign: (campaignRaw as unknown as CampaignState | undefined) ?? newCampaign(now, tz),
         player: (playerRaw as unknown as PlayerDoc | undefined) ?? null,
@@ -433,6 +444,7 @@ export class GameService {
         uid: caller.uid,
         now,
         tz,
+        ownerUid: String(classroom.ownerUid ?? ''),
         settings: normalizeSettings(classroom.settings),
         campaign: (campaignRaw as unknown as CampaignState | undefined) ?? newCampaign(now, tz),
         player: null,
@@ -602,21 +614,39 @@ export class GameService {
     return total;
   }
 
-  private currentQuestion(p: Prep) {
+  /**
+   * The question the student is on. Legacy classrooms keep the original generator untouched. Curriculum classrooms PIN the issued
+   * question on the player's week (a reference, never an answer), so later curriculum or question edits cannot change it mid-attempt.
+   */
+  private async currentQuestion(p: Prep): Promise<{ question: IssuedQuestion | null; index: number }> {
     const week = p.player!.week!;
     const index = week.questions;
     if (this.dailyUnlocked(p) - index <= 0) return { question: null, index };
-    return {
-      index,
+    if (!isCurriculumOn(p.settings)) {
       // The per-classroom secret salt makes the question stream unguessable even though the generator code is public.
-      question: generateDailyQuestion({
-        studentId: `${p.salt}:${p.uid}`,
-        weekIndex: p.campaign.weekIndex,
+      const q = generateDailyQuestion({ studentId: `${p.salt}:${p.uid}`, weekIndex: p.campaign.weekIndex, index, preset: p.settings.difficultyPreset, skills: p.settings.skills });
+      return {
         index,
-        preset: p.settings.difficultyPreset,
-        skills: p.settings.skills,
-      }),
-    };
+        question: {
+          skill: q.skill, skillLabel: SKILL_LABELS[q.skill], difficulty: q.difficulty, type: q.type, prompt: q.prompt, choices: q.choices,
+          grade: (raw) => { const v = parseAnswer(raw); return v === null ? 'invalid' : v === q.answer ? 'correct' : 'wrong'; },
+          hint: (w) => hintFor(q, w) ?? '', explanation: '',
+          ref: { index, kind: 'b', tpl: 'legacy', seed: 0, d: q.difficulty, v: 0, recent: [] },
+        },
+      };
+    }
+    const reader = { get: <T,>(path: string) => p.tx.get(path) as Promise<T | undefined> };
+    if (week.issued && week.issued.index === index) {
+      const kept = await resolve(week.issued, p.ownerUid, reader);
+      if (kept) return { index, question: kept };
+    }
+    const prev = week.issued && week.issued.index < index ? week.issued.recent : [];
+    const ref = await choose({ salt: p.salt, uid: p.uid, weekIndex: p.campaign.weekIndex, index, preset: p.settings.difficultyPreset, skills: p.settings.curriculum!.skills, classroomId: p.cid, ownerUid: p.ownerUid, recent: prev, store: reader });
+    const question = ref ? await resolve(ref, p.ownerUid, reader) : null;
+    if (!ref || !question) return { index, question: null };
+    week.issued = ref;
+    p.playerDirty = true;
+    return { index, question };
   }
 
   private stateReply(p: Prep): StateReply {
@@ -645,7 +675,7 @@ export class GameService {
   }
 }
 
-function publicQuestion(q: ReturnType<typeof generateDailyQuestion>, week: number, index: number): PublicQuestion {
-  // The generator's own id embeds the secret seed, so a neutral id is used. Answer and hints are never included.
-  return { id: `${week}:${index}`, skill: q.skill, difficulty: q.difficulty, type: q.type, prompt: q.prompt, choices: q.choices };
+function publicQuestion(q: IssuedQuestion, week: number, index: number): PublicQuestion {
+  // Neutral id. The answer, hints, explanation and seed are never included.
+  return { id: `${week}:${index}`, skill: q.skill, skillLabel: q.skillLabel, difficulty: q.difficulty, type: q.type, prompt: q.prompt, choices: q.choices };
 }
