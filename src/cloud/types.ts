@@ -81,6 +81,7 @@ export interface AuthService {
 }
 
 import type { ExportKind, ReportReply, ReportRequest } from '../analytics/reportTypes';
+import type { Bank, BankQuestion, Diff, Outline, PreviewSample, SaveQuestionReq } from '../curriculum/clientTypes';
 
 export interface TeacherService {
   /** Writes the teacher profile; the Firestore rules refuse this unless the email is on the allowlist. */
@@ -94,6 +95,11 @@ export interface TeacherService {
   setMemberStatus(classroomId: string, member: Member, status: 'active' | 'removed'): Promise<void>;
   /** Educational report for a class you own (trusted function; bounded period). */
   getReport(req: ReportRequest): Promise<ReportReply>;
+  /** Your own question bank and outline (answers included: this is the authoring view). */
+  getQuestionBank(): Promise<Bank>;
+  saveQuestion(req: SaveQuestionReq): Promise<BankQuestion>;
+  saveOutline(outline: Outline): Promise<Outline>;
+  previewQuestions(req: { skills: string[]; difficulty?: Diff; count?: number; seed?: number }): Promise<PreviewSample[]>;
   /** Server-built CSV (never includes emails). */
   exportReport(req: ReportRequest & { kind: ExportKind }): Promise<{ filename: string; csv: string }>;
 }

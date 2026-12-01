@@ -9,6 +9,7 @@ import { Card } from '../components';
 import { DashShell, Empty, Kpi } from '../platform/Dash';
 import ClassroomDashboard from './ClassroomDashboard';
 import ReportsView from './ReportsView';
+import CurriculumView from './CurriculumView';
 import type { ReportReply } from '../../analytics/reportTypes';
 import { useAction } from './useAsync';
 
@@ -265,22 +266,7 @@ function TeacherShell({ cloud, user, status }: { cloud: Cloud; user: CloudUser; 
           ) : <p className="notice">{canCreate.reason}</p>}
         </>
       )}
-      {section === 'curriculum' && (
-        <>
-          <h1>Curriculum</h1>
-          <p className="muted">Skills, daily question counts, difficulty and bonus practice are set per class. Questions come from Math Boss's built-in generator; custom teacher questions are not available yet. Answer keys and bonus questions stay on the server.</p>
-          {active.length === 0 ? <Empty>Create a class to configure its curriculum.</Empty> : (
-            <ul className="list">
-              {active.map((c) => (
-                <li key={c.id}>
-                  <span><strong>{c.name}</strong><span className="muted small"> · {c.settings.skills.join(', ')} · {c.settings.difficultyPreset} · {c.settings.dailyQuestions.reduce((a, b) => a + b, 0)} questions/week · bonus {c.settings.bonusEnabled ? 'on' : 'off'}</span></span>
-                  <button onClick={() => open(c, 'settings')}>Edit</button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
+      {section === 'curriculum' && (active.length === 0 ? (<><h1>Curriculum</h1><Empty>Create a class to configure its curriculum.</Empty></>) : <CurriculumView cloud={cloud} classrooms={active} onUpdated={(c) => setClassrooms((l) => l.map((x) => (x.id === c.id ? c : x)))} />)}
       {section === 'reports' && <ReportsView cloud={cloud} classrooms={active} onOpenClass={(c) => open(c, 'report')} />}
       {section === 'settings' && (
         <>
