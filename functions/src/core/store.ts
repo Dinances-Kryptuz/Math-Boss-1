@@ -9,6 +9,8 @@ export interface Tx {
   list<T = Doc>(collectionPath: string, where?: { field: string; equals: unknown }, limit?: number): Promise<[string, T][]>;
   /** Buffered: applied atomically when the transaction commits. Service code reads first, then writes. */
   set(path: string, data: Doc): void;
+  /** Buffered like set(). Deleting a missing document is a no-op. */
+  delete(path: string): void;
 }
 
 export interface DocStore {
@@ -20,6 +22,7 @@ export type ClockSource = (tx: Tx) => Promise<number>;
 /** In-memory store with Firestore-like optimistic transactions: a commit fails and the callback re-runs if any document it read changed. */
 export class MemoryStore implements DocStore {
   private docs = new Map<string, { data: Doc; version: number }>();
+  private tombs = new Map<string, number>();
   /** Yield to the event loop on every read so concurrent transactions genuinely interleave (and conflict) in tests. */
   yieldOnRead = true;
   commits = 0;
@@ -42,20 +45,21 @@ export class MemoryStore implements DocStore {
   async runTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     for (let attempt = 0; attempt < 8; attempt++) {
       const seen = new Map<string, number>();
-      const writes = new Map<string, Doc>();
+      const writes = new Map<string, Doc | null>();
       const tick = async () => {
         if (this.yieldOnRead) await new Promise<void>((r) => setImmediate(r));
       };
       const readOne = <D,>(path: string): D | undefined => {
         const d = this.docs.get(path);
-        if (!seen.has(path)) seen.set(path, d?.version ?? 0);
+        if (!seen.has(path)) seen.set(path, d?.version ?? this.tombs.get(path) ?? 0);
         this.reads += 1;
         return d ? (structuredClone(d.data) as D) : undefined;
       };
       const tx: Tx = {
         get: async <D,>(path: string) => {
           await tick();
-          return writes.has(path) ? (structuredClone(writes.get(path)) as D) : readOne<D>(path);
+          if (writes.has(path)) return writes.get(path) === null ? undefined : (structuredClone(writes.get(path)) as D);
+          return readOne<D>(path);
         },
         getMany: async <D,>(paths: string[]) => {
           await tick();
@@ -75,19 +79,24 @@ export class MemoryStore implements DocStore {
           return out;
         },
         set: (path, data) => void writes.set(path, structuredClone(data)),
+        delete: (path) => void writes.set(path, null),
       };
       const result = await fn(tx);
       await tick(); // the commit is a separate round trip, so other transactions can slip in between a read and the commit
       // Commit (synchronous section: validation and apply cannot interleave with another commit).
       let conflict = false;
-      for (const [path, v] of seen) if ((this.docs.get(path)?.version ?? 0) !== v) conflict = true;
+      for (const [path, v] of seen) if ((this.docs.get(path)?.version ?? this.tombs.get(path) ?? 0) !== v) conflict = true;
       if (conflict) {
         this.retries += 1;
         continue;
       }
       for (const [path, data] of writes) {
         const cur = this.docs.get(path);
-        this.docs.set(path, { data, version: (cur?.version ?? 0) + 1 });
+        if (data === null) {
+          // Keep a tombstone version so a transaction that read the deleted document still conflicts.
+          if (cur) this.docs.delete(path);
+          this.tombs.set(path, (cur?.version ?? this.tombs.get(path) ?? 0) + 1);
+        } else this.docs.set(path, { data, version: Math.max(cur?.version ?? 0, this.tombs.get(path) ?? 0) + 1 });
         this.writes += 1;
       }
       this.commits += 1;

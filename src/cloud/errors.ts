@@ -37,7 +37,8 @@ export function toCloudError(e: unknown, fallback = 'Something went wrong. Pleas
     case 'functions/permission-denied':
       return new CloudError('permission_denied', 'You are not an active member of this classroom.');
     case 'functions/resource-exhausted':
-      return new CloudError('invalid_input', 'Too many requests. Wait a few seconds and try again.');
+      // The server's message is specific and safe to show (class limit reached, join-code lock, hourly creation limit...).
+      return new CloudError('invalid_input', e instanceof Error && e.message && !/^resource-exhausted$/i.test(e.message) ? e.message : 'Too many requests. Wait a few seconds and try again.');
     case 'functions/not-found':
     case 'functions/unavailable':
       return new CloudError('offline', 'Cannot reach the game server. If you are testing locally, make sure the Functions emulator is running (npm run emulators).');

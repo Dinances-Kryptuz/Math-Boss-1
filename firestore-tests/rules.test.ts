@@ -47,14 +47,36 @@ const classroomData = (owner: string, code: string, extra: Record<string, unknow
   ...extra,
 });
 
-async function createClassroom(fs: ReturnType<typeof teacherA>, owner: string, cid: string, code: string, extra: Record<string, unknown> = {}) {
+// PR #13: classrooms, join codes, memberships and student indexes are created ONLY by trusted Cloud Functions (Admin SDK). In these
+// tests `createClassroom` / `requestJoin` therefore SEED data the way the functions would (rules disabled); the `client*` variants try
+// the old direct browser writes, which the rules must now refuse.
+async function createClassroom(_fs: unknown, owner: string, cid: string, code: string, extra: Record<string, unknown> = {}) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    await setDoc(doc(fs, 'classrooms', cid), classroomData(owner, code, extra));
+    await setDoc(doc(fs, 'joinCodes', code), { classroomId: cid, ownerUid: owner, classroomName: 'Room 12', joinApproval: (extra.joinApproval as string) ?? 'teacher' });
+  });
+}
+
+async function requestJoin(_fs: unknown, uid: string, cid: string, code: string, status = 'pending', name = 'Star Fox') {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    await setDoc(doc(fs, 'classrooms', cid, 'members', uid), { uid, displayName: name, status, joinCode: code, requestedAt: serverTimestamp() });
+    await setDoc(doc(fs, 'studentClassrooms', uid, 'classrooms', cid), { classroomId: cid, classroomName: 'Room 12', joinedAt: serverTimestamp() });
+    if (status === 'active') {
+      await setDoc(doc(fs, 'classrooms', cid, 'players', uid), { uid, nickname: name, coins: 0, lifetimeCoins: 0, upgrades: { damage: 0, speed: 0, critChance: 0, critDamage: 0 }, createdAt: serverTimestamp() });
+    }
+  });
+}
+
+async function clientCreateClassroom(fs: ReturnType<typeof teacherA>, owner: string, cid: string, code: string, extra: Record<string, unknown> = {}) {
   const b = writeBatch(fs);
   b.set(doc(fs, 'classrooms', cid), classroomData(owner, code, extra));
   b.set(doc(fs, 'joinCodes', code), { classroomId: cid, ownerUid: owner, classroomName: 'Room 12', joinApproval: (extra.joinApproval as string) ?? 'teacher' });
   await b.commit();
 }
 
-async function requestJoin(fs: ReturnType<typeof student>, uid: string, cid: string, code: string, status = 'pending', name = 'Star Fox') {
+async function clientRequestJoin(fs: ReturnType<typeof student>, uid: string, cid: string, code: string, status = 'pending', name = 'Star Fox') {
   const b = writeBatch(fs);
   b.set(doc(fs, 'classrooms', cid, 'members', uid), { uid, displayName: name, status, joinCode: code, requestedAt: serverTimestamp() });
   b.set(doc(fs, 'studentClassrooms', uid, 'classrooms', cid), { classroomId: cid, classroomName: 'Room 12', joinedAt: serverTimestamp() });
@@ -88,13 +110,24 @@ describe('unauthenticated access', () => {
 });
 
 describe('teacher roles', () => {
-  it('only allowlisted, verified Google accounts can create a classroom', async () => {
+  it('NO client can create a classroom directly: not an allowlisted teacher, not an approved one, not anyone (server function only)', async () => {
     await seedAllowlist('a@school.org');
-    await assertSucceeds(createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345'));
-    await assertFails(createClassroom(db('x', google('x@gmail.com')), 'x', 'c2', 'ABCD2346')); // not on the allowlist
-    await assertFails(createClassroom(db('tA2', { ...google('a@school.org'), email_verified: false }), 'tA2', 'c3', 'ABCD2347'));
-    await assertFails(createClassroom(student('s1'), 's1', 'c4', 'ABCD2348')); // anonymous
-    await assertFails(createClassroom(db('tA3', { ...anon, email: 'a@school.org', email_verified: true }), 'tA3', 'c5', 'ABCD2349')); // right email, wrong provider
+    await assertFails(clientCreateClassroom(teacherA(), 'tA', 'c1', 'ABCD2345')); // even a legitimate, allowlisted teacher
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved' }));
+    await assertFails(clientCreateClassroom(teacherA(), 'tA', 'c1', 'ABCD2345')); // approved account too
+    await assertFails(clientCreateClassroom(db('x', google('x@gmail.com')), 'x', 'c2', 'ABCD2346'));
+    await assertFails(clientCreateClassroom(student('s1'), 's1', 'c4', 'ABCD2348'));
+    // A bare classroom document with no join code document is refused as well.
+    await assertFails(setDoc(doc(teacherA(), 'classrooms', 'c9'), classroomData('tA', 'ABCD2399')));
+  });
+
+  it('allowlisted, verified Google teachers keep read access to their own classrooms (existing classes keep working)', async () => {
+    await seedAllowlist('a@school.org');
+    await createClassroom(null, 'tA', 'c1', 'ABCD2345');
+    await assertSucceeds(getDoc(doc(teacherA(), 'classrooms', 'c1')));
+    await assertFails(getDoc(doc(db('x', google('x@gmail.com')), 'classrooms', 'c1')));
+    await assertFails(getDoc(doc(db('tA2', { ...google('a@school.org'), email_verified: false }), 'classrooms', 'c1')));
+    await assertFails(getDoc(doc(db('tA3', { ...anon, email: 'a@school.org', email_verified: true }), 'classrooms', 'c1'))); // right email, wrong provider
   });
 
   it('the allowlist and teacher flags cannot be written or read by any client', async () => {
@@ -119,7 +152,7 @@ describe('teacher roles', () => {
 describe('classroom ownership', () => {
   it('teachers create under their own UID only, update only their own, and cannot delete', async () => {
     await seedAllowlist('a@school.org', 'b@school.org');
-    await assertFails(createClassroom(teacherA(), 'tB', 'c1', 'ABCD2345')); // spoofed owner
+    await assertFails(clientCreateClassroom(teacherA(), 'tB', 'c9', 'ABCD2399')); // spoofed owner (and creation is server-only anyway)
     await createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345');
     await assertSucceeds(updateDoc(doc(teacherA(), 'classrooms', 'c1'), { name: 'Renamed', updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(teacherB(), 'classrooms', 'c1'), { name: 'Hijack', updatedAt: serverTimestamp() }));
@@ -142,7 +175,8 @@ describe('classroom ownership', () => {
   it('a join code cannot be claimed twice', async () => {
     await seedAllowlist('a@school.org', 'b@school.org');
     await createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345');
-    await assertFails(createClassroom(teacherB(), 'tB', 'c2', 'ABCD2345'));
+    await assertFails(clientCreateClassroom(teacherB(), 'tB', 'c2', 'ABCD2345'));
+    await assertFails(setDoc(doc(teacherB(), 'joinCodes', 'ABCD2345'), { classroomId: 'c2', ownerUid: 'tB', classroomName: 'x', joinApproval: 'teacher' })); // cannot overwrite a live code
   });
 });
 
@@ -152,19 +186,37 @@ describe('student joining and membership', () => {
     await createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345', extra);
   }
 
-  it('students can look a code up by exact value but never list codes', async () => {
+  it('no client can read join codes at all (no guessing by lookup); the server preview/join functions are throttled instead', async () => {
     await setup();
-    await assertSucceeds(getDoc(doc(student('s1'), 'joinCodes', 'ABCD2345')));
+    await assertFails(getDoc(doc(student('s1'), 'joinCodes', 'ABCD2345')));
+    await assertFails(getDoc(doc(student('s1'), 'joinCodes', 'WRONG222')));
     await assertFails(getDocs(collection(student('s1'), 'joinCodes')));
+    await assertFails(getDoc(doc(teacherA(), 'joinCodes', 'ABCD2345'))); // teachers see their code on the classroom document instead
   });
 
-  it('joining needs the real code and creates a pending membership under the student\'s own UID', async () => {
+  it('server-only enrollment bookkeeping is invisible and unwritable', async () => {
     await setup();
-    await assertSucceeds(requestJoin(student('s1'), 's1', 'c1', 'ABCD2345'));
-    await assertFails(requestJoin(student('s2'), 's2', 'c1', 'WRONG222')); // wrong code
-    await assertFails(requestJoin(student('s3'), 's2', 'c1', 'ABCD2345')); // impersonating another UID
-    await assertFails(requestJoin(student('s4'), 's4', 'c1', 'ABCD2345', 'active')); // self-approval
-    await assertFails(requestJoin(student('s1'), 's1', 'c1', 'ABCD2345')); // cannot overwrite an existing membership
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'joinAttempts', 's1'), { failures: 3 });
+      await setDoc(doc(ctx.firestore(), 'classrooms', 'c1', 'serverOnly', 'enrollment'), { v: 1 });
+    });
+    for (const d of [['joinAttempts', 's1'], ['classrooms', 'c1', 'serverOnly', 'enrollment']] as const) {
+      await assertFails(getDoc(doc(student('s1'), ...(d as [string, string]))));
+      await assertFails(setDoc(doc(student('s1'), ...(d as [string, string])), { failures: 0 }));
+      await assertFails(setDoc(doc(teacherA(), ...(d as [string, string])), { failures: 0 }));
+    }
+  });
+
+  it('students cannot create a membership directly, with any code, status or UID (only mbJoinClassroom can)', async () => {
+    await setup();
+    await assertFails(clientRequestJoin(student('s1'), 's1', 'c1', 'ABCD2345')); // even the real code
+    await assertFails(clientRequestJoin(student('s2'), 's2', 'c1', 'WRONG222'));
+    await assertFails(clientRequestJoin(student('s3'), 's2', 'c1', 'ABCD2345')); // impersonating another UID
+    await assertFails(clientRequestJoin(student('s4'), 's4', 'c1', 'ABCD2345', 'active')); // self-approval
+    await assertFails(setDoc(doc(student('s5'), 'studentClassrooms', 's5', 'classrooms', 'c1'), { classroomId: 'c1', classroomName: 'x', joinedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(teacherA(), 'classrooms', 'c1', 'members', 's6'), { uid: 's6', displayName: 'Kid', status: 'active', joinCode: 'ABCD2345', requestedAt: serverTimestamp() })); // not even the teacher
+    await requestJoin(student('s1'), 's1', 'c1', 'ABCD2345'); // server-made membership
+    await assertFails(clientRequestJoin(student('s1'), 's1', 'c1', 'ABCD2345')); // cannot overwrite an existing membership
   });
 
   it('a pending student cannot read the classroom or other students; they can read their own membership', async () => {
@@ -195,45 +247,39 @@ describe('student joining and membership', () => {
     assert.equal(roster.size, 1);
   });
 
-  it('auto-approve classrooms admit students immediately, but still only with zero-value players', async () => {
+  it('auto-approve students (admitted by the server) cannot touch their zero-value player, and cannot create one with coins', async () => {
     await setup({ joinApproval: 'auto' });
-    await assertFails(requestJoin(student('s1'), 's1', 'c1', 'ABCD2345', 'pending')); // status must follow the classroom setting
-    // One Firestore instance for the whole batch: every doc() reference must come from the same instance as writeBatch().
+    await requestJoin(student('s1'), 's1', 'c1', 'ABCD2345', 'active'); // what mbJoinClassroom writes
     const s1 = student('s1');
-    const b = writeBatch(s1);
-    b.set(doc(s1, 'classrooms', 'c1', 'members', 's1'), { uid: 's1', displayName: 'Star Fox', status: 'active', joinCode: 'ABCD2345', requestedAt: serverTimestamp() });
-    b.set(doc(s1, 'classrooms', 'c1', 'players', 's1'), {
-      uid: 's1', nickname: 'Star Fox', coins: 0, lifetimeCoins: 0, upgrades: { damage: 0, speed: 0, critChance: 0, critDamage: 0 }, createdAt: serverTimestamp(),
-    });
-    await assertSucceeds(b.commit());
     await assertSucceeds(getDoc(doc(s1, 'classrooms', 'c1')));
-
-    // The auto-approve path must still reject a player that starts with coins.
+    await assertSucceeds(getDoc(doc(s1, 'classrooms', 'c1', 'players', 's1')));
+    await assertFails(updateDoc(doc(s1, 'classrooms', 'c1', 'players', 's1'), { coins: 500 }));
+    // Direct creation of a membership + a player with coins is refused (the membership create alone is already denied).
     const s2 = student('s2');
     const bad = writeBatch(s2);
     bad.set(doc(s2, 'classrooms', 'c1', 'members', 's2'), { uid: 's2', displayName: 'Moon Cat', status: 'active', joinCode: 'ABCD2345', requestedAt: serverTimestamp() });
-    bad.set(doc(s2, 'classrooms', 'c1', 'players', 's2'), {
-      uid: 's2', nickname: 'Moon Cat', coins: 500, lifetimeCoins: 500, upgrades: { damage: 0, speed: 0, critChance: 0, critDamage: 0 }, createdAt: serverTimestamp(),
-    });
+    bad.set(doc(s2, 'classrooms', 'c1', 'players', 's2'), { uid: 's2', nickname: 'Moon Cat', coins: 500, lifetimeCoins: 500, upgrades: { damage: 0, speed: 0, critChance: 0, critDamage: 0 }, createdAt: serverTimestamp() });
     await assertFails(bad.commit());
   });
 
-  it('archived classrooms reject new joins', async () => {
+  it('a teacher may archive a class directly, but cannot un-archive it (class limit) or change the join code (throttle) from the browser', async () => {
     await setup();
-    await updateDoc(doc(teacherA(), 'classrooms', 'c1'), { status: 'archived', updatedAt: serverTimestamp() });
-    await assertFails(requestJoin(student('s1'), 's1', 'c1', 'ABCD2345'));
+    await assertSucceeds(updateDoc(doc(teacherA(), 'classrooms', 'c1'), { status: 'archived', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(teacherA(), 'classrooms', 'c1'), { status: 'active', updatedAt: serverTimestamp() })); // restore = mbRestoreClassroom
+    await assertSucceeds(updateDoc(doc(teacherA(), 'classrooms', 'c1'), { name: 'Renamed while archived', updatedAt: serverTimestamp() }));
   });
 
-  it('a regenerated code invalidates the old one for joining', async () => {
+  it('a teacher cannot rotate, create or delete join codes directly (mbRegenerateJoinCode is throttled and atomic)', async () => {
     await setup();
     const t = teacherA();
+    await assertFails(updateDoc(doc(t, 'classrooms', 'c1'), { joinCode: 'NEWC2345', updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(t, 'joinCodes', 'NEWC2345'), { classroomId: 'c1', ownerUid: 'tA', classroomName: 'Room 12', joinApproval: 'teacher' }));
+    await assertFails(deleteDoc(doc(t, 'joinCodes', 'ABCD2345')));
+    // The label copy used by the join screen can still follow a rename (same code, same owner).
     const b = writeBatch(t);
-    b.update(doc(t, 'classrooms', 'c1'), { joinCode: 'NEWC2345', updatedAt: serverTimestamp() });
-    b.set(doc(t, 'joinCodes', 'NEWC2345'), { classroomId: 'c1', ownerUid: 'tA', classroomName: 'Room 12', joinApproval: 'teacher' });
-    b.delete(doc(t, 'joinCodes', 'ABCD2345'));
+    b.update(doc(t, 'classrooms', 'c1'), { name: 'Room 13', updatedAt: serverTimestamp() });
+    b.update(doc(t, 'joinCodes', 'ABCD2345'), { classroomName: 'Room 13' });
     await assertSucceeds(b.commit());
-    await assertFails(requestJoin(student('s1'), 's1', 'c1', 'ABCD2345'));
-    await assertSucceeds(requestJoin(student('s2'), 's2', 'c1', 'NEWC2345'));
   });
 
   it('a student can find their own classroom list but not anyone else\'s', async () => {
@@ -242,7 +288,7 @@ describe('student joining and membership', () => {
     const mine = await assertSucceeds(getDocs(collection(student('s1'), 'studentClassrooms', 's1', 'classrooms')));
     assert.equal(mine.size, 1);
     await assertFails(getDocs(collection(student('s2'), 'studentClassrooms', 's1', 'classrooms')));
-    await assertFails(setDoc(doc(student('s2'), 'studentClassrooms', 's2', 'classrooms', 'c1'), { classroomId: 'c1', classroomName: 'x', joinedAt: serverTimestamp() })); // no membership doc
+    await assertFails(setDoc(doc(student('s2'), 'studentClassrooms', 's2', 'classrooms', 'c1'), { classroomId: 'c1', classroomName: 'x', joinedAt: serverTimestamp() }));
   });
 });
 
@@ -299,7 +345,7 @@ describe('cross-classroom isolation', () => {
     await assertFails(getDocs(collection(teacherA(), 'classrooms', 'c2', 'players')));
     await assertFails(approve(teacherA(), 'tA', 'c2', 's2'));
     // a student cannot enrol in classroom 2 using classroom 1's code
-    await assertFails(requestJoin(student('s3'), 's3', 'c2', 'ABCD2345'));
+    await assertFails(clientRequestJoin(student('s3'), 's3', 'c2', 'ABCD2345'));
   });
 });
 
@@ -415,11 +461,12 @@ describe('teacher accounts and platform administration (rules)', () => {
     env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', uid), { uid, status }));
 
   it('an approved account grants teacher access without any allowlist entry', async () => {
-    await assertFails(createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345')); // Google email alone: nothing
+    await createClassroom(null, 'tA', 'c1', 'ABCD2345');
+    await assertFails(getDoc(doc(teacherA(), 'classrooms', 'c1'))); // Google email alone: nothing
     await seedAccount('tA', 'pending');
-    await assertFails(createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345')); // pending is not enough
+    await assertFails(getDoc(doc(teacherA(), 'classrooms', 'c1'))); // pending is not enough
     await seedAccount('tA', 'approved');
-    await assertSucceeds(createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345'));
+    await assertSucceeds(getDoc(doc(teacherA(), 'classrooms', 'c1')));
   });
 
   it('suspended or rejected accounts lose access even if the legacy allowlist still lists them', async () => {
@@ -427,7 +474,7 @@ describe('teacher accounts and platform administration (rules)', () => {
     await createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345');
     await seedAccount('tA', 'suspended');
     await assertFails(getDoc(doc(teacherA(), 'classrooms', 'c1')));
-    await assertFails(createClassroom(teacherA(), 'tA', 'c2', 'ABCD2346'));
+    await assertFails(updateDoc(doc(teacherA(), 'classrooms', 'c1'), { name: 'Nope', updatedAt: serverTimestamp() }));
     await seedAccount('tA', 'rejected');
     await assertFails(getDoc(doc(teacherA(), 'classrooms', 'c1')));
     await seedAccount('tA', 'approved'); // restore
@@ -461,19 +508,5 @@ describe('teacher accounts and platform administration (rules)', () => {
       await assertFails(setDoc(doc(teacherA(), c, d), { x: 1 }));
       await assertFails(setDoc(doc(student('s1'), c, d), { x: 1 }));
     }
-  });
-});
-
-describe('student enrollment authorization (rules)', () => {
-  it('students can join only classrooms whose teacher is authorized; pilot teachers without an account doc keep working', async () => {
-    await seedAllowlist('a@school.org');
-    await createClassroom(teacherA(), 'tA', 'c1', 'ABCD2345');
-    await assertSucceeds(requestJoin(student('s1'), 's1', 'c1', 'ABCD2345')); // legacy pilot teacher, no account doc
-    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved', enrollmentAuthorized: false }));
-    await assertFails(requestJoin(student('s2'), 's2', 'c1', 'ABCD2345')); // approved teacher, school not yet authorized
-    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved', enrollmentAuthorized: true }));
-    await assertSucceeds(requestJoin(student('s2'), 's2', 'c1', 'ABCD2345'));
-    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'teacherAccounts', 'tA'), { uid: 'tA', status: 'approved', enrollmentAuthorized: false }));
-    await assertFails(requestJoin(student('s3'), 's3', 'c1', 'ABCD2345')); // revoked
   });
 });

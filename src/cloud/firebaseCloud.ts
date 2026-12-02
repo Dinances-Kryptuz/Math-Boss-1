@@ -33,7 +33,7 @@ import type { CampaignState } from '../game/campaign';
 import { CloudError, toCloudError } from './errors';
 import { COL, classroomFields, classroomFromDoc, initialPlayerFields, memberFromDoc, playerFromDoc } from './model';
 import type { AuthService, Classroom, ClassroomInput, Cloud, CloudUser, JoinPreview, Member, MyClassroom, RosterEntry, StudentService, TeacherService } from './types';
-import { generateJoinCode, normalizeJoinCode, validateDisplayName } from './validation';
+import { normalizeJoinCode, validateDisplayName } from './validation';
 
 const toUser = (u: User): CloudUser => ({ uid: u.uid, isAnonymous: u.isAnonymous, email: u.email, displayName: u.displayName });
 
@@ -88,12 +88,6 @@ export function createCloud(env: Env): Cloud {
     if (!snap.exists()) throw new CloudError('invalid_input', 'That classroom no longer exists.');
     return classroomFromDoc(snap.id, snap.data());
   };
-  const codeFields = (ownerUid: string, c: { id: string; name: string; joinApproval: string }) => ({
-    classroomId: c.id,
-    ownerUid,
-    classroomName: c.name,
-    joinApproval: c.joinApproval,
-  });
 
   const teacher: TeacherService = {
     ensureProfile: (user) =>
@@ -114,24 +108,13 @@ export function createCloud(env: Env): Cloud {
         }
       }),
 
+    // Classroom creation, join-code changes and restoring a class go through the trusted functions, which enforce plan limits,
+    // throttling and duplicate prevention. (firestore.rules refuse the direct writes, so these limits cannot be bypassed.)
     createClassroom: (input: ClassroomInput) =>
       wrap(async () => {
-        const owner = uid();
-        const id = doc(collection(db, COL.classrooms)).id;
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const joinCode = generateJoinCode();
-          const batch = writeBatch(db);
-          batch.set(classroomRef(id), { ...classroomFields(owner, input, joinCode), createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-          batch.set(doc(db, COL.joinCodes, joinCode), codeFields(owner, { id, name: input.name, joinApproval: input.joinApproval }));
-          try {
-            await batch.commit();
-            return await loadClassroom(id);
-          } catch (e) {
-            // A taken code looks like a denied update of an existing joinCodes doc: pick another code and retry.
-            if ((e as { code?: string }).code !== 'permission-denied' || attempt === 4) throw e;
-          }
-        }
-        throw new CloudError('code_collision', 'Could not allocate a unique join code. Please try again.');
+        // One request id per click: a retry after a network hiccup lands on the same classroom instead of creating another.
+        const r = await call<{ classroomId: string }>(FUNCTION_NAMES.createClassroom, { requestId: requestId(), name: input.name, gradeLevel: input.gradeLevel, timezone: input.timezone, joinApproval: input.joinApproval, settings: input.settings });
+        return loadClassroom(r.classroomId);
       }),
 
     listClassrooms: () =>
@@ -154,29 +137,21 @@ export function createCloud(env: Env): Cloud {
 
     setArchived: (c, archived) =>
       wrap(async () => {
+        if (!archived) {
+          // Restoring a class counts against the plan's class limit, so the server does it.
+          await call(FUNCTION_NAMES.restoreClassroom, { classroomId: c.id });
+          return loadClassroom(c.id);
+        }
         const batch = writeBatch(db);
-        batch.update(classroomRef(c.id), { status: archived ? 'archived' : 'active', updatedAt: serverTimestamp() });
+        batch.update(classroomRef(c.id), { status: 'archived', updatedAt: serverTimestamp() });
         await batch.commit();
         return loadClassroom(c.id);
       }),
 
     regenerateJoinCode: (c) =>
       wrap(async () => {
-        const owner = uid();
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const joinCode = generateJoinCode();
-          const batch = writeBatch(db);
-          batch.update(classroomRef(c.id), { joinCode, updatedAt: serverTimestamp() });
-          batch.set(doc(db, COL.joinCodes, joinCode), codeFields(owner, c));
-          batch.delete(doc(db, COL.joinCodes, c.joinCode));
-          try {
-            await batch.commit();
-            return await loadClassroom(c.id);
-          } catch (e) {
-            if ((e as { code?: string }).code !== 'permission-denied' || attempt === 4) throw e;
-          }
-        }
-        throw new CloudError('code_collision', 'Could not allocate a unique join code. Please try again.');
+        await call(FUNCTION_NAMES.regenerateJoinCode, { classroomId: c.id });
+        return loadClassroom(c.id);
       }),
 
     listRoster: (classroomId) =>
@@ -214,49 +189,16 @@ export function createCloud(env: Env): Cloud {
   };
 
   const student: StudentService = {
-    previewJoinCode: (rawCode) =>
-      wrap(async () => {
-        const code = normalizeJoinCode(rawCode);
-        if (!code) throw new CloudError('invalid_code', 'Join codes have 8 letters and numbers, like K7QM-3XRD.');
-        const snap = await getDoc(doc(db, COL.joinCodes, code));
-        if (!snap.exists()) throw new CloudError('invalid_code', 'That code does not match a classroom. Check it with your teacher.');
-        const d = snap.data();
-        return { classroomId: d.classroomId as string, classroomName: d.classroomName as string, joinApproval: d.joinApproval as JoinPreview['joinApproval'] };
-      }),
+    previewJoinCode: (rawCode) => wrap(async () => call<JoinPreview>(FUNCTION_NAMES.previewJoinCode, { code: rawCode })),
 
+    // Joining is a server operation: it throttles wrong codes, enforces the class size limit, and cannot create a duplicate membership.
     requestJoin: (rawCode, displayName) =>
       wrap(async () => {
-        const me = uid();
         const name = validateDisplayName(displayName);
         if (!name.ok) throw new CloudError('invalid_input', name.error);
         const code = normalizeJoinCode(rawCode);
         if (!code) throw new CloudError('invalid_code', 'Join codes have 8 letters and numbers, like K7QM-3XRD.');
-        const preview = await student.previewJoinCode(code);
-
-        const existing = await getDoc(memberRef(preview.classroomId, me)); // my own membership is readable
-        if (existing.exists()) {
-          const m = memberFromDoc(existing.data());
-          return { classroomId: preview.classroomId, classroomName: preview.classroomName, status: m.status };
-        }
-        const status = preview.joinApproval === 'auto' ? 'active' : 'pending';
-        const batch = writeBatch(db);
-        batch.set(memberRef(preview.classroomId, me), { uid: me, displayName: name.value, status, joinCode: code, requestedAt: serverTimestamp() });
-        batch.set(doc(db, COL.studentClassrooms, me, COL.classrooms, preview.classroomId), {
-          classroomId: preview.classroomId,
-          classroomName: preview.classroomName,
-          joinedAt: serverTimestamp(),
-        });
-        if (status === 'active') batch.set(playerRef(preview.classroomId, me), { ...initialPlayerFields(me, name.value), createdAt: serverTimestamp() });
-        try {
-          await batch.commit();
-        } catch (e) {
-          if ((e as { code?: string }).code === 'permission-denied') {
-            // Most likely the code was just regenerated, the classroom was archived, or the approval mode changed.
-            throw new CloudError('invalid_code', 'This classroom is not accepting that code right now. The code may have changed, or student enrollment may not be switched on for this class yet. Ask your teacher.');
-          }
-          throw e;
-        }
-        return { classroomId: preview.classroomId, classroomName: preview.classroomName, status };
+        return call<{ classroomId: string; classroomName: string; status: Member['status'] }>(FUNCTION_NAMES.joinClassroom, { code, displayName: name.value });
       }),
 
     listMyClassrooms: () =>

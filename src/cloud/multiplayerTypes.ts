@@ -14,6 +14,11 @@ export const FUNCTION_NAMES = {
   upgrade: 'mbPurchaseUpgrade',
   donate: 'mbDonate',
   devClock: 'mbDevClock',
+  createClassroom: 'mbCreateClassroom',
+  regenerateJoinCode: 'mbRegenerateJoinCode',
+  restoreClassroom: 'mbRestoreClassroom',
+  previewJoinCode: 'mbPreviewJoinCode',
+  joinClassroom: 'mbJoinClassroom',
 } as const;
 
 export interface PlayerWeek {

@@ -9,7 +9,7 @@ export class FirestoreStore implements DocStore {
 
   runTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     return this.db.runTransaction(async (t: Transaction) => {
-      const writes: [string, Doc][] = [];
+      const writes: [string, Doc | null][] = [];
       const tx: Tx = {
         get: async <D,>(path: string) => {
           const snap = await t.get(this.db.doc(path));
@@ -28,10 +28,14 @@ export class FirestoreStore implements DocStore {
           return snap.docs.map((d) => [d.id, d.data() as D] as [string, D]);
         },
         set: (path, data) => void writes.push([path, data]),
+        delete: (path) => void writes.push([path, null]),
       };
       const result = await fn(tx);
       // Firestore requires every read to happen before any write; the service buffers writes, so apply them now.
-      for (const [path, data] of writes) t.set(this.db.doc(path), data);
+      for (const [path, data] of writes) {
+        if (data === null) t.delete(this.db.doc(path));
+        else t.set(this.db.doc(path), data);
+      }
       return result;
     });
   }

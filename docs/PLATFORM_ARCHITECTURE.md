@@ -67,12 +67,27 @@ npm run dev:emulator     # frontend against emulators
 ```
 In the emulator, seed an admin: Firestore UI → `platformAdmins` → document id = your emulator account's email (lower-case).
 
+## Server-side hardening (PR #13)
+
+Classroom creation and joining moved from direct Firestore writes to trusted callables (`ClassroomService`, `functions/src/core/classrooms.ts`).
+
+| Callable | Does |
+|---|---|
+| `mbCreateClassroom` | Teacher check, `maxClasses` (counted inside the transaction), duplicate-name refusal, 10 creates/hour/teacher, idempotent by `requestId` (deterministic id), writes classroom + join code atomically |
+| `mbRegenerateJoinCode` | Owner only, 20/hour/teacher, swaps the code atomically |
+| `mbRestoreClassroom` | Un-archive re-checks the class limit (archiving stays a direct write) |
+| `mbPreviewJoinCode` / `mbJoinClassroom` | Code lookup is server-only. Wrong codes: 10 failures per 15 min lock that student out for 15 min (`joinAttempts/{uid}`). Join checks owner status and `enrollmentAuthorized`, class size (`maxStudentsPerClass`, counting active + pending), a 10-class cap per student, and is idempotent per student |
+
+Rules now refuse client creates of `classrooms`, `members`, `studentClassrooms` and `joinCodes`, any read of `joinCodes`, any change to `classrooms.joinCode`, and un-archiving. Contention is serialized by writing `teacherAccounts/{uid}` (creates) or `classrooms/{id}/serverOnly/enrollment` (joins) in the transaction. Existing teachers, classes, students and gameplay are untouched (no data migration). Pilot allowlist teachers without an account document are handled in memory.
+
+**Deploy order:** deploy functions and rules together. Cached old web clients that create or join directly will be refused until reloaded.
+
+**Remaining limits:** no per-IP throttling (anonymous accounts can multiply identities; after migration consider disabling the Anonymous provider outside test use, and enable App Check once monitored). Teacher approvals of pending students are not limit-checked beyond the join-time count.
+
 ## Known limitations (not done in this PR)
 
 
-- **Class-count limits are advisory.** Classroom creation is a direct, rules-checked client write, so `maxClasses` is enforced in the UI only. Moving creation into a callable (transaction over the teacher's class count) is the fix.
-- Student-per-class limits are not enforced on join (joins are rules writes); the 200 roster cap in settlement still applies.
-- Join-code attempt throttling and teacher-level class-creation throttling are not implemented.
+- (Resolved in PR #13: class-count and class-size limits, join throttling and creation throttling are now server-enforced; see "Server-side hardening" below.)
 - Teacher dashboard: Curriculum is a per-class settings editor (no separate topic picker, no Easy/Medium/Hard distribution beyond the preset, no custom teacher questions). Reports: roster CSV and live Battle Report only; no accuracy-by-skill/difficulty, history or participation trend because those are not recorded.
 - Overview shows enrolled/waiting counts and boss and castle status. Daily participation, daily-review completion and a recent-activity feed need data that is not recorded yet and are not shown.
 - Owner dashboard: Overview (teacher counts), Teachers, Security (audit log), Settings are functional. Classrooms (disable), Question Bank (read-only listing of built-in skills), Game Content (read-only approved tuning) and Platform Usage (links only) are deliberately limited; no usage counters exist and none are invented. Audit listing reads the oldest 1,000 entries sorted client-side of the function, so very old logs need pagination.
@@ -84,7 +99,7 @@ In the emulator, seed an admin: Firestore UI → `platformAdmins` → document i
 ## Production deployment checklist
 
 1. Review and merge; rebase if main moved.
-2. `npm run test:rules` and `npm run test:integration` locally on Windows.
+2. `npm run test:rules` and `npm run test:integration` locally on Windows (PR #13 rewrote the creation/join rules tests without being able to run them).
 3. Create `platformAdmins/<your email>` in the console **before** first use of the owner dashboard.
 4. `npm run deploy:check`, then deploy rules **and** functions together (rules reference `teacherAccounts`; functions write it).
 5. Sign in as each pilot teacher once so their account document is created.

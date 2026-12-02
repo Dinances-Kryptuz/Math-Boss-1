@@ -26,9 +26,14 @@ test('production students sign in with Google; the anonymous test account is off
   assert.ok(!/onClick=\{\(\) => run\(\(\) => cloud\.auth\.signInAnonymously\(\)\)\}/.test(src.replace(/\{testAccounts &&[\s\S]*?\)\}/, '')), 'anonymous sign-in must sit behind testAccounts');
 });
 
-test('duplicate enrollment is impossible by construction: membership documents are keyed by the Firebase UID and joins check for an existing one', () => {
+test('PR #13: classrooms, join codes and memberships are server-created only; the client uses the callables', () => {
   const rules = read('firestore.rules');
   assert.match(rules, /match \/members\/\{uid\}/);
-  assert.match(rules, /allow create: if signedIn\(\)\s*&& request\.auth\.uid == uid/);
-  assert.match(read('src/cloud/firebaseCloud.ts'), /existing\.exists\(\)/);
+  assert.match(rules, /match \/members\/\{uid\} \{[\s\S]*?allow create: if false;/);
+  assert.match(rules, /match \/classrooms\/\{cid\} \{[\s\S]*?allow create: if false;/);
+  assert.match(rules, /match \/joinCodes\/\{code\} \{[\s\S]*?allow create: if false;/);
+  assert.match(rules, /match \/studentClassrooms\/\{uid\}\/classrooms\/\{cid\} \{[\s\S]*?allow create, update, delete: if false;/);
+  const cloud = read('src/cloud/firebaseCloud.ts');
+  for (const fn of ['createClassroom', 'regenerateJoinCode', 'restoreClassroom', 'previewJoinCode', 'joinClassroom']) assert.match(cloud, new RegExp(`FUNCTION_NAMES\\.${fn}\\b`));
+  assert.ok(!/batch\.set\(doc\(db, 'joinCodes'/.test(cloud) && !/'members', uid\)[^\n]*set\(/.test(cloud), 'client must not write joinCodes/members');
 });

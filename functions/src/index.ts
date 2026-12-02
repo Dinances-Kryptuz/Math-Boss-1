@@ -12,6 +12,7 @@ import { cachedBonusBank } from './core/bonusBank';
 import { firestoreBonusBank } from './firestoreBonusBank';
 import { FirestoreStore } from './firestoreStore';
 import { PlatformService } from './core/platform';
+import { ClassroomService } from './core/classrooms';
 
 initializeApp();
 const store = new FirestoreStore(getFirestore());
@@ -19,6 +20,7 @@ const env = process.env;
 const service = new GameService({ store, clock: clockFor(env), bonusBank: cachedBonusBank(firestoreBonusBank(getFirestore())) });
 
 const platform = new PlatformService({ store, clock: clockFor(env) });
+const classrooms = new ClassroomService({ store, clock: clockFor(env) });
 
 // Region, instance cap, memory and timeout come from ./config (see the cost notes there). No scheduled functions exist in this package.
 const opts = functionOptions(env);
@@ -48,6 +50,14 @@ export const mbSubmitBonus = onCall(opts, (req) => guard(() => service.submitBon
 export const mbPurchaseUpgrade = onCall(opts, (req) => guard(() => service.purchaseUpgrade(callerOf(req), req.data)));
 export const mbRemoveStudent = onCall(opts, (req) => guard(() => service.removeStudent(callerOf(req), req.data)));
 export const mbDonate = onCall(opts, (req) => guard(() => service.donate(callerOf(req), req.data)));
+
+// Classrooms: creation, join-code management and student enrollment. These replaced direct browser writes, so limits, throttling and
+// duplicate prevention cannot be bypassed (firestore.rules deny the direct writes).
+export const mbCreateClassroom = onCall(opts, (req) => guard(() => classrooms.createClassroom(callerOf(req), req.data)));
+export const mbRegenerateJoinCode = onCall(opts, (req) => guard(() => classrooms.regenerateJoinCode(callerOf(req), req.data)));
+export const mbRestoreClassroom = onCall(opts, (req) => guard(() => classrooms.restoreClassroom(callerOf(req), req.data)));
+export const mbPreviewJoinCode = onCall(opts, (req) => guard(() => classrooms.previewJoinCode(callerOf(req), req.data)));
+export const mbJoinClassroom = onCall(opts, (req) => guard(() => classrooms.joinClassroom(callerOf(req), req.data)));
 
 // Platform: teacher registration (any Google account may ASK; nothing is granted) and administrator-only operations. Every
 // administrator callable re-checks the platformAdmins/{email} document inside the transaction; the UI hiding a screen is not security.
