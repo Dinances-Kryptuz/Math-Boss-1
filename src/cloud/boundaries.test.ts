@@ -71,7 +71,9 @@ test('rules and client stay in sync: classroom fields, settings, grades, join co
   assert.deepEqual([...classroomKeys].sort(), [...written, 'createdAt', 'updatedAt'].sort());
 
   const settingsKeys = list(rules.match(/function validSettings\(s\) \{[\s\S]*?hasOnly\(\[([^\]]+)\]/)![1]);
-  assert.deepEqual([...settingsKeys].sort(), Object.keys(defaultSettings()).sort());
+  // `curriculum` is the one OPTIONAL settings key (PR #15): allowed by the rules, absent from the defaults of existing classrooms.
+  assert.deepEqual([...settingsKeys].filter((k) => k !== 'curriculum').sort(), Object.keys(defaultSettings()).sort());
+  assert.ok(settingsKeys.includes('curriculum'));
 
   const grades = list(rules.match(/d\.gradeLevel in \[([^\]]+)\]/)![1]);
   assert.deepEqual(grades, GRADE_LEVELS);

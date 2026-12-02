@@ -66,10 +66,20 @@ service cloud.firestore {
       return n is int && n >= 0 && n <= 20;
     }
 
+    // Optional Grade 6 curriculum selection (stable skill ids; the server ignores ids it does not know).
+    function validCurriculum(s) {
+      return !('curriculum' in s)
+        || (s.curriculum is map
+          && s.curriculum.keys().hasOnly(['skills'])
+          && s.curriculum.skills is list
+          && s.curriculum.skills.size() <= 200);
+    }
+
     function validSettings(s) {
       return s is map
-        && s.keys().hasOnly(['requireMathForUpgrades', 'dailyQuestions', 'difficultyPreset', 'skills', 'bossDifficulty', 'bonusEnabled'])
+        && s.keys().hasOnly(['requireMathForUpgrades', 'dailyQuestions', 'difficultyPreset', 'skills', 'bossDifficulty', 'bonusEnabled', 'curriculum'])
         && s.keys().hasAll(['requireMathForUpgrades', 'dailyQuestions', 'difficultyPreset', 'skills', 'bossDifficulty', 'bonusEnabled'])
+        && validCurriculum(s)
         && s.requireMathForUpgrades is bool
         && s.bonusEnabled is bool
         && s.difficultyPreset in ['foundations', 'balanced', 'challenge']
@@ -256,6 +266,10 @@ service cloud.firestore {
 
     // joinAttempts/{uid} (wrong-code throttle state) and classrooms/{id}/serverOnly/enrollment are server-only: no rule matches them,
     // so they are denied by default.
+
+    // teacherQuestions/{uid}/... (teacher-created questions, their answers and outline) and classrooms/{id}/serverOnly/pool are written and
+    // read only by the trusted functions. No rule matches them, so every client (including the owning teacher's browser and every student) is
+    // denied: answers are never readable from Firestore by a client.
 
     // Everything else is denied by default.
   }

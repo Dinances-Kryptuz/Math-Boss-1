@@ -14,6 +14,7 @@ import { FirestoreStore } from './firestoreStore';
 import { PlatformService } from './core/platform';
 import { ClassroomService } from './core/classrooms';
 import { ReportService } from './core/reports';
+import { QuestionService } from './core/questionBank';
 
 initializeApp();
 const store = new FirestoreStore(getFirestore());
@@ -23,6 +24,7 @@ const service = new GameService({ store, clock: clockFor(env), bonusBank: cached
 const platform = new PlatformService({ store, clock: clockFor(env) });
 const classrooms = new ClassroomService({ store, clock: clockFor(env) });
 const reports = new ReportService({ store, clock: clockFor(env) });
+const questionBank = new QuestionService({ store, clock: clockFor(env) });
 
 // Region, instance cap, memory and timeout come from ./config (see the cost notes there). No scheduled functions exist in this package.
 const opts = functionOptions(env);
@@ -64,6 +66,12 @@ export const mbJoinClassroom = onCall(opts, (req) => guard(() => classrooms.join
 // Teacher reports and CSV export (read-only; the owning, active teacher only). Activity documents are not readable by any client.
 export const mbClassroomReport = onCall(opts, (req) => guard(() => reports.getReport(callerOf(req), req.data)));
 export const mbExportReport = onCall(opts, (req) => guard(() => reports.exportCsv(callerOf(req), req.data)));
+
+// Teacher question bank, custom outline and curriculum preview (active teachers only; answers never reach a client that is not the author).
+export const mbQuestionBank = onCall(opts, (req) => guard(() => questionBank.bank(callerOf(req), req.data)));
+export const mbSaveQuestion = onCall(opts, (req) => guard(() => questionBank.save(callerOf(req), req.data)));
+export const mbSaveOutline = onCall(opts, (req) => guard(() => questionBank.saveOutline(callerOf(req), req.data)));
+export const mbPreviewQuestions = onCall(opts, (req) => guard(() => questionBank.preview(callerOf(req), req.data)));
 
 // Platform: teacher registration (any Google account may ASK; nothing is granted) and administrator-only operations. Every
 // administrator callable re-checks the platformAdmins/{email} document inside the transaction; the UI hiding a screen is not security.

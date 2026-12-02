@@ -68,7 +68,14 @@ export function validateSettings(s: Settings): Checked<ClassroomSettings> {
   if (s.dailyQuestions.length !== 7 || s.dailyQuestions.some((n) => !Number.isInteger(n) || n < 0 || n > 20)) {
     return { ok: false, error: 'Daily Review needs a whole number from 0 to 20 for each day.' };
   }
-  return { ok: true, value: { ...s, skills: [...new Set(s.skills)], dailyQuestions: [...s.dailyQuestions] } };
+  const { curriculum, ...rest } = s;
+  if (curriculum !== undefined) {
+    if (!Array.isArray(curriculum.skills) || curriculum.skills.length > 200 || curriculum.skills.some((k) => typeof k !== 'string' || !/^[A-Za-z0-9._-]{3,80}$/.test(k))) {
+      return { ok: false, error: 'The curriculum selection is not valid.' };
+    }
+  }
+  const skills = curriculum ? [...new Set(curriculum.skills)] : [];
+  return { ok: true, value: { ...rest, skills: [...new Set(s.skills)], dailyQuestions: [...s.dailyQuestions], ...(skills.length ? { curriculum: { skills } } : {}) } };
 }
 
 export interface ClassroomDraft {

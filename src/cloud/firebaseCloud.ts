@@ -29,6 +29,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/
 import { readFirebaseConfig, type Env } from './config';
 import { functionsPlan } from './functionsConfig';
 import type { ReportReply } from '../analytics/reportTypes';
+import type { Bank, BankQuestion, Outline, PreviewSample } from '../curriculum/clientTypes';
 import { FUNCTION_NAMES, type GameApi, type PlayerDoc } from './multiplayerTypes';
 import type { CampaignState } from '../game/campaign';
 import { CloudError, toCloudError } from './errors';
@@ -155,6 +156,10 @@ export function createCloud(env: Env): Cloud {
         return loadClassroom(c.id);
       }),
 
+    getQuestionBank: () => wrap(async () => { const r = await call<{ ok: true } & Bank>(FUNCTION_NAMES.questionBank, {}); return { outline: r.outline, questions: r.questions, limit: r.limit }; }),
+    saveQuestion: (req) => wrap(async () => (await call<{ ok: true; question: BankQuestion }>(FUNCTION_NAMES.saveQuestion, req)).question),
+    saveOutline: (outline) => wrap(async () => (await call<{ ok: true; outline: Outline }>(FUNCTION_NAMES.saveOutline, { units: outline.units })).outline),
+    previewQuestions: (req) => wrap(async () => (await call<{ ok: true; samples: PreviewSample[] }>(FUNCTION_NAMES.previewQuestions, req)).samples),
     getReport: (req) => wrap(async () => call<ReportReply>(FUNCTION_NAMES.classroomReport, req)),
     exportReport: (req) => wrap(async () => call<{ ok: true; filename: string; csv: string }>(FUNCTION_NAMES.exportReport, req)),
 

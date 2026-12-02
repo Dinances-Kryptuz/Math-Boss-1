@@ -9,7 +9,7 @@
 //   attempt accuracy   correct attempts / attempts.
 // Mastery is deliberately never calculated: reports show demonstrated accuracy only.
 import { zonedParts } from '../game/zoned';
-import type { QuestionDifficulty, SkillKey } from '../game/types';
+import type { QuestionDifficulty } from '../game/types';
 
 export const DIFFICULTIES: QuestionDifficulty[] = ['easy', 'medium', 'hard'];
 
@@ -46,7 +46,8 @@ export interface AttemptEvent {
   kind: 'daily' | 'bonus';
   correct: boolean;
   first: boolean;
-  skill?: SkillKey;
+  /** Stable skill id: a built-in curriculum path (g6u1.rates.unit-rate), a teacher-outline path, or a legacy key (addition). */
+  skill?: string;
   difficulty?: QuestionDifficulty;
   /** Daily Review completed by this accepted attempt (decided by the service from the teacher's configured schedule). */
   completed?: boolean;

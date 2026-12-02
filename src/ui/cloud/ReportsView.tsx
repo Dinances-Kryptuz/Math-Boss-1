@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Classroom, Cloud } from '../../cloud/types';
-import type { DayRow, ReportReply, ReportRequest, SliceRow, StudentRow } from '../../analytics/reportTypes';
+import type { DayRow, NodeRow, ReportReply, ReportRequest, SliceRow, StudentRow } from '../../analytics/reportTypes';
+import { UNITS } from '../../curriculum/catalog';
 import { ALL_SKILLS, SKILL_LABELS } from '../../game/questions';
 import { Empty, Kpi } from '../platform/Dash';
 
@@ -29,6 +30,9 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
   const [days, setDays] = useState(14);
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
   const [skill, setSkill] = useState('');
+  const [unit, setUnit] = useState('');
+  const [topic, setTopic] = useState('');
+  const [drill, setDrill] = useState('');
   const [difficulty, setDifficulty] = useState('');
   const [studentId, setStudentId] = useState('');
   const [rep, setRep] = useState<ReportReply | null>(null);
@@ -43,10 +47,13 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
     ...(custom ? custom : {}),
     ...(!custom && rep ? { from: addDays(rep.period.today, -(days - 1)), to: rep.period.today } : {}),
     ...(skill ? { skill } : {}),
+    ...(unit ? { unit } : {}),
+    ...(topic ? { topic } : {}),
+    ...(drill ? { drill } : {}),
     ...(difficulty ? { difficulty } : {}),
     ...(studentId ? { studentId } : {}),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [cid, days, custom, skill, difficulty, studentId, rep?.period.today]);
+  }), [cid, days, custom, skill, unit, topic, drill, difficulty, studentId, rep?.period.today]);
 
   useEffect(() => {
     if (!cid) return;
@@ -59,7 +66,7 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
       .catch((e) => { if (!cancelled) { setError(e instanceof Error ? e.message : 'Could not load the report.'); setState('error'); } });
     return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cid, days, custom?.from, custom?.to, skill, difficulty, studentId]);
+  }, [cid, days, custom?.from, custom?.to, skill, unit, topic, drill, difficulty, studentId]);
 
   const rows = useMemo(() => {
     if (!rep) return [];
@@ -109,8 +116,19 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
             <label className="field">To<input type="date" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })} /></label>
           </>
         )}
+        <label className="field">Unit
+          <select value={unit} onChange={(e) => { setUnit(e.target.value); setTopic(''); setSkill(''); setDrill(''); }}><option value="">All units</option>{UNITS.map((u, i) => <option key={u.id} value={u.id}>{`Unit ${i + 1}: ${u.name}`}</option>)}</select>
+        </label>
+        <label className="field">Topic
+          <select value={topic} disabled={!unit} onChange={(e) => { setTopic(e.target.value); setSkill(''); setDrill(''); }}><option value="">All topics</option>{(UNITS.find((u) => u.id === unit)?.topics ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+        </label>
         <label className="field">Skill
-          <select value={skill} onChange={(e) => setSkill(e.target.value)}><option value="">All skills</option>{ALL_SKILLS.map((s) => <option key={s} value={s}>{SKILL_LABELS[s]}</option>)}</select>
+          <select value={skill} onChange={(e) => { setSkill(e.target.value); setDrill(''); }}>
+            <option value="">All skills</option>
+            {unit || rep?.usesCurriculum
+              ? (UNITS.filter((u) => !unit || u.id === unit).flatMap((u) => u.topics.filter((t) => !topic || t.id === topic).flatMap((t) => t.skills.map((k) => <option key={k.id} value={k.id}>{k.name}</option>))))
+              : ALL_SKILLS.map((k) => <option key={k} value={k}>{SKILL_LABELS[k]}</option>)}
+          </select>
         </label>
         <label className="field">Difficulty
           <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}><option value="">All difficulties</option>{DIFFS.map((d) => <option key={d} value={d}>{d[0].toUpperCase() + d.slice(1)}</option>)}</select>
@@ -165,7 +183,7 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
                             <td>{s.activeDays}</td>
                             <td>{s.doneDays === null ? '—' : s.doneDays}</td>
                             <td>{s.att}</td>
-                            <td>{pct(s.cor, s.att)}</td>
+                            <td>{pct(s.cor, s.att)} <Limited n={s.att} /></td>
                             <td>{pct(s.fac, s.fa)}</td>
                             <td>{s.lastDate ?? 'none in period'}</td>
                           </tr>
@@ -175,6 +193,24 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
                   </div>
                 )}
               </section>
+
+              {rep.units.length > 0 && (
+                <section className="card" aria-labelledby="rp-units">
+                  <h2 id="rp-units">Units, topics &amp; skills (whole class)</h2>
+                  <p className="muted small">Select a unit, topic or skill name to see which students practiced it. “Not practiced” means no attempts in this period, not 0%. Percentages show their attempt counts; fewer than {LIMITED} attempts is limited evidence.</p>
+                  <NodeTree nodes={rep.units} onPick={(id) => setDrill(drill === id ? '' : id)} drillId={drill} />
+                  {rep.drill && (
+                    <div className="card" role="region" aria-label={`Students practicing ${rep.drill.name}`}>
+                      <h3>{rep.drill.name}</h3>
+                      {rep.drill.students.length === 0 ? <Empty>No students have practiced this in the selected period.</Empty> : (
+                        <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Student</th><th scope="col">Attempts</th><th scope="col">Attempt acc.</th><th scope="col">First-attempt acc.</th></tr></thead>
+                          <tbody>{rep.drill.students.map((d) => <tr key={d.uid}><td><button className="linkish" onClick={() => { setDrill(''); setStudentId(d.uid); }}>{d.name}</button></td><td>{d.att}</td><td>{pct(d.cor, d.att)} <Limited n={d.att} /></td><td>{pct(d.fac, d.fa)}</td></tr>)}</tbody></table></div>
+                      )}
+                      <p className="muted small">{rep.drill.notPracticed} enrolled student{rep.drill.notPracticed === 1 ? '' : 's'} have not practiced this in the period.</p>
+                    </div>
+                  )}
+                </section>
+              )}
 
               <section className="card" aria-labelledby="rp-skills">
                 <h2 id="rp-skills">Skills &amp; difficulty</h2>
@@ -205,7 +241,13 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
                 <Kpi label="Bonus questions" value={`${detail.row.bonusCor} of ${detail.row.bonusAtt} correct`} />
               </div>
               <p className="muted small">“Scheduled” counts days in this period with questions on this class's current weekly schedule, since reporting began and since the student joined. Earlier schedule changes are not recorded.</p>
-              <SliceTable rows={detail.skills} head="Skill" />
+              {detail.units.length > 0 ? (
+                <>
+                  <h3>Accuracy by unit, topic and skill</h3>
+                  <p className="muted small">Select a unit to see its topics, then a topic to see its skills. Units without attempts are shown as “Not practiced”. Accuracy is demonstrated performance, not mastery.</p>
+                  <NodeTree nodes={detail.units} />
+                </>
+              ) : <SliceTable rows={detail.skills} head="Skill" />}
               <SliceTable rows={detail.difficulties} head="Difficulty" />
               <Trends days={detail.days} enrolled={1} />
             </section>
@@ -215,6 +257,32 @@ export default function ReportsView({ cloud, classrooms, initialId, onOpenClass 
       {classroom && <p className="muted small"><button className="linkish" onClick={() => onOpenClass(classroom)}>Open {classroom.name}</button> for the live Battle Report and roster.</p>}
     </>
   );
+}
+
+const LIMITED = 10;
+/** Small samples must not read like findings: 90% of 5 attempts is not 90% of 100. */
+function Limited({ n }: { n: number }) {
+  return n > 0 && n < LIMITED ? <span className="tag" title={`Only ${n} attempt${n === 1 ? '' : 's'}: limited evidence`}>limited evidence</span> : null;
+}
+
+function NodeTree({ nodes, onPick, drillId }: { nodes: NodeRow[]; onPick?: (id: string) => void; drillId?: string }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const render = (list: NodeRow[]) => (
+    <ul className="tree">
+      {list.map((n) => (
+        <li key={n.id}>
+          <div className="node">
+            {n.children.length > 0 ? <button className="twirl" aria-expanded={open.has(n.id)} aria-label={`${open.has(n.id) ? 'Collapse' : 'Expand'} ${n.name}`} onClick={() => toggle(n.id)}>{open.has(n.id) ? '▾' : '▸'}</button> : <span className="twirl" />}
+            {onPick ? <button className={'linkish' + (drillId === n.id ? ' on' : '')} onClick={() => onPick(n.id)}>{n.name}</button> : <strong>{n.name}</strong>}
+            <span className="muted small"> · {n.att === 0 ? 'Not practiced' : <>{pct(n.cor, n.att)} correct of {n.att} · first try {pct(n.fac, n.fa)} <Limited n={n.att} /></>}{n.students > 0 ? ` · ${n.students} student${n.students === 1 ? '' : 's'}` : ''}{n.standards ? ` · Ohio ${n.standards}` : n.source === 'teacher' ? ' · your own unit (no Ohio claim)' : n.source === 'legacy' ? ' · earlier skill (uncategorized)' : ''}</span>
+          </div>
+          {n.children.length > 0 && open.has(n.id) && render(n.children)}
+        </li>
+      ))}
+    </ul>
+  );
+  return render(nodes);
 }
 
 function SliceTable({ rows, head }: { rows: SliceRow[]; head: string }) {

@@ -120,6 +120,8 @@ export interface Settings {
   skills: SkillKey[];
   bossDifficulty: BossDifficulty;
   bonusEnabled: boolean;
+  /** Ohio Grade 6 curriculum selection (stable skill ids). Absent or empty = the original generators (existing classrooms). */
+  curriculum?: { skills: string[] };
 }
 
 export interface DevSettings {

@@ -38,3 +38,17 @@ tr.flag td { background: #fff5f5; }
 .charts figcaption { font-weight: 800; font-size: var(--mb-fs-sm); margin-bottom: 4px; }
 svg.chart { width: 100%; height: auto; max-height: 190px; color: var(--mb-ink); }
 svg.chart text { fill: currentColor; }
+
+/* Curriculum (PR #15) */
+.tabs { display: flex; gap: 6px; margin: 8px 0; }
+.tabs button[aria-selected="true"] { background: var(--mb-ink, #1e2a38); color: #fff; }
+ul.tree, ul.tree ul { list-style: none; margin: 0; padding-left: 20px; }
+ul.tree { padding-left: 0; }
+.node { display: flex; align-items: center; gap: 4px; }
+button.twirl { min-height: 28px; min-width: 28px; padding: 0; background: none; border: 0; box-shadow: none; cursor: pointer; font-size: 14px; }
+label.chk { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+label.chk input { width: 18px; height: 18px; }
+ol.preview { padding-left: 20px; }
+ol.preview li { margin-bottom: 10px; }
+textarea { width: 100%; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--mb-line, #c9c2b3); }
+span.twirl { display: inline-block; width: 28px; min-width: 28px; }
