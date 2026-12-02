@@ -510,3 +510,24 @@ describe('teacher accounts and platform administration (rules)', () => {
     }
   });
 });
+
+describe('educational activity records (PR #14)', () => {
+  const seedActivity = async () => {
+    await createClassroom(null, 'tA', 'c1', 'ABCD2345');
+    await requestJoin(null, 's1', 'c1', 'ABCD2345', 'active');
+    await env.withSecurityRulesDisabled(async (ctx) =>
+      setDoc(doc(ctx.firestore(), 'classrooms', 'c1', 'activity', '2026-01-05_s1'), { uid: 's1', date: '2026-01-05', att: 3, cor: 2, fa: 2, fac: 1, bAtt: 0, bCor: 0, bySD: {} }));
+  };
+
+  it('nobody can read or write activity directly: not the student, the owning teacher, another teacher, or the public', async () => {
+    await seedActivity();
+    const who = [student('s1'), teacherA(), teacherB(), db('anon', anon), env.unauthenticatedContext().firestore()];
+    for (const c of who) {
+      await assertFails(getDoc(doc(c, 'classrooms', 'c1', 'activity', '2026-01-05_s1')));
+      await assertFails(getDocs(collection(c, 'classrooms', 'c1', 'activity')));
+      await assertFails(setDoc(doc(c, 'classrooms', 'c1', 'activity', '2026-01-05_s1'), { uid: 's1', att: 999 }));
+      await assertFails(updateDoc(doc(c, 'classrooms', 'c1', 'activity', '2026-01-05_s1'), { cor: 999 }));
+      await assertFails(deleteDoc(doc(c, 'classrooms', 'c1', 'activity', '2026-01-05_s1')));
+    }
+  });
+});

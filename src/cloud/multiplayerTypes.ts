@@ -17,6 +17,8 @@ export const FUNCTION_NAMES = {
   createClassroom: 'mbCreateClassroom',
   regenerateJoinCode: 'mbRegenerateJoinCode',
   restoreClassroom: 'mbRestoreClassroom',
+  classroomReport: 'mbClassroomReport',
+  exportReport: 'mbExportReport',
   previewJoinCode: 'mbPreviewJoinCode',
   joinClassroom: 'mbJoinClassroom',
 } as const;

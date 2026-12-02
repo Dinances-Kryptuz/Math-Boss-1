@@ -210,6 +210,13 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Educational activity (PR #14): one document per student per classroom-local day, written ONLY by the trusted submit functions
+      // and read ONLY through the teacher-authorized report functions. No client (student, teacher, administrator) can read or write it
+      // directly: a student cannot inflate counters, and a suspended or removed user cannot keep reading.
+      match /activity/{docId} {
+        allow read, write: if false;
+      }
+
       // Server-only secrets (question salt). Not readable or writable by any client.
       match /serverOnly/{docId} {
         allow read, write: if false;

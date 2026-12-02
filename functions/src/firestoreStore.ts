@@ -2,7 +2,7 @@
 // rules, which is why every authorization check lives in functions/src/core/service.ts and not in the rules.
 // NOT exercised by `npm test` (needs firebase-admin and the Firestore emulator): see docs/MULTIPLAYER.md for how to run it.
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
-import type { Doc, DocStore, Tx } from './core/store';
+import type { DateRange, Doc, DocStore, Tx } from './core/store';
 
 export class FirestoreStore implements DocStore {
   constructor(private db: Firestore) {}
@@ -20,9 +20,10 @@ export class FirestoreStore implements DocStore {
           const snaps = await t.getAll(...paths.map((p) => this.db.doc(p)));
           return snaps.map((s) => (s.exists ? (s.data() as D) : undefined));
         },
-        list: async <D,>(col: string, where?: { field: string; equals: unknown }, limit?: number) => {
+        list: async <D,>(col: string, where?: { field: string; equals: unknown }, limit?: number, range?: DateRange) => {
           let q: FirebaseFirestore.Query = this.db.collection(col);
           if (where) q = q.where(where.field, '==', where.equals);
+          if (range) q = q.where(range.field, '>=', range.gte).where(range.field, '<=', range.lte).orderBy(range.field);
           if (limit !== undefined) q = q.limit(limit);
           const snap = await t.get(q);
           return snap.docs.map((d) => [d.id, d.data() as D] as [string, D]);

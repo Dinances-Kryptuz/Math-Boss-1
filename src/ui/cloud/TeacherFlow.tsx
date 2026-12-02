@@ -8,6 +8,8 @@ import { castleMax } from '../../game/campaign';
 import { Card } from '../components';
 import { DashShell, Empty, Kpi } from '../platform/Dash';
 import ClassroomDashboard from './ClassroomDashboard';
+import ReportsView from './ReportsView';
+import type { ReportReply } from '../../analytics/reportTypes';
 import { useAction } from './useAsync';
 
 type Section = 'overview' | 'classes' | 'curriculum' | 'reports' | 'settings' | 'help';
@@ -134,7 +136,7 @@ function Registration({ cloud, user, open, onDone, onSignOut }: { cloud: Cloud; 
   );
 }
 
-interface ClassSummary { classroom: Classroom; roster: RosterEntry[] | null; campaign: CampaignState | null }
+interface ClassSummary { classroom: Classroom; roster: RosterEntry[] | null; campaign: CampaignState | null; report: ReportReply | null }
 
 function TeacherShell({ cloud, user, status }: { cloud: Cloud; user: CloudUser; status: TeacherStatusReply }) {
   const { busy, error, run } = useAction();
@@ -155,9 +157,10 @@ function TeacherShell({ cloud, user, status }: { cloud: Cloud; user: CloudUser; 
     let cancelled = false;
     (async () => {
       for (const c of active.slice(0, 10)) {
-        const [roster, sync] = await Promise.allSettled([cloud.teacher.listRoster(c.id), cloud.game.sync(c.id)]);
+        // Default 14-day report: today's participation and completion, plus follow-up flags from recent first attempts.
+        const [roster, sync, report] = await Promise.allSettled([cloud.teacher.listRoster(c.id), cloud.game.sync(c.id), cloud.teacher.getReport({ classroomId: c.id })]);
         if (cancelled) return;
-        setSummaries((m) => ({ ...m, [c.id]: { classroom: c, roster: roster.status === 'fulfilled' ? roster.value : null, campaign: sync.status === 'fulfilled' && sync.value.ok ? sync.value.campaign : null } }));
+        setSummaries((m) => ({ ...m, [c.id]: { classroom: c, roster: roster.status === 'fulfilled' ? roster.value : null, campaign: sync.status === 'fulfilled' && sync.value.ok ? sync.value.campaign : null, report: report.status === 'fulfilled' ? report.value : null } }));
       }
     })();
     return () => { cancelled = true; };
@@ -204,7 +207,7 @@ function TeacherShell({ cloud, user, status }: { cloud: Cloud; user: CloudUser; 
               <div className="card tbl-wrap">
                 <table className="tbl">
                   <caption className="sr-only">Classes and current battle status</caption>
-                  <thead><tr><th>Class</th><th>Students</th><th>Waiting</th><th>Boss</th><th>Castle</th><th>Defeated</th><th /></tr></thead>
+                  <thead><tr><th>Class</th><th>Students</th><th>Waiting</th><th>Active today</th><th>Reviews done today</th><th>Boss</th><th>Castle</th><th>Defeated</th><th /></tr></thead>
                   <tbody>
                     {active.map((c) => {
                       const s = summaries[c.id];
@@ -214,6 +217,8 @@ function TeacherShell({ cloud, user, status }: { cloud: Cloud; user: CloudUser; 
                           <td><strong>{c.name}</strong></td>
                           <td>{s?.roster ? s.roster.filter((r) => r.status === 'active').length : '…'}</td>
                           <td>{s?.roster ? s.roster.filter((r) => r.status === 'pending').length : '…'}</td>
+                          <td>{s ? (s.report ? `${s.report.activeToday} of ${s.report.enrolled}` : '—') : '…'}</td>
+                          <td>{s ? (s.report && s.report.completing !== null ? s.report.days[s.report.days.length - 1]?.done ?? 0 : '—') : '…'}</td>
                           <td>{cp?.boss ? `#${cp.boss.number} ${Math.round((cp.boss.hp / cp.boss.maxHp) * 100)}%` : s ? 'Not started' : '…'}</td>
                           <td>{cp && cp.baseCastleMaxHp > 0 ? `${Math.round((cp.castleHp / castleMax(cp)) * 100)}%` : s ? '—' : '…'}</td>
                           <td>{cp ? cp.bossesDefeated : s ? '—' : '…'}</td>
@@ -224,7 +229,18 @@ function TeacherShell({ cloud, user, status }: { cloud: Cloud; user: CloudUser; 
                   </tbody>
                 </table>
               </div>
-              <p className="muted small">Participation, daily-review completion and recent activity are not recorded per day yet, so they are not shown rather than estimated.</p>
+              {sums.some((x) => x.report?.students.some((st) => st.followUp)) && (
+                <div className="card" role="note">
+                  <h2>Needs practice</h2>
+                  <ul className="list">
+                    {sums.flatMap((x) => (x.report?.students ?? []).filter((st) => st.followUp).map((st) => (
+                      <li key={x.classroom.id + st.uid}><span><strong>{st.name}</strong> <span className="muted small">· {x.classroom.name} · {st.fac} of {st.fa} first attempts correct (last 14 days)</span></span></li>
+                    )))}
+                  </ul>
+                  <p className="muted small">Shown only when a student has at least 5 first attempts and fewer than half were right. This is observed accuracy, not a measure of mastery.</p>
+                </div>
+              )}
+              {sums.some((x) => x.report && x.report.firstRecordedDate === null) && <p className="muted small">Some classes have no recorded activity yet. Detailed reporting starts when students answer questions after analytics was enabled.</p>}
             </>
           )}
         </>
@@ -265,19 +281,7 @@ function TeacherShell({ cloud, user, status }: { cloud: Cloud; user: CloudUser; 
           )}
         </>
       )}
-      {section === 'reports' && (
-        <>
-          <h1>Reports</h1>
-          <p className="muted">Available now: each class's live Battle Report, and a roster CSV with nicknames, status, coins and upgrade levels. Accuracy by skill and difficulty, and progress over time, are not recorded yet, so no charts are shown.</p>
-          {active.length === 0 ? <Empty>No classes to report on.</Empty> : (
-            <ul className="list">
-              {active.map((c) => (
-                <li key={c.id}><strong>{c.name}</strong><span className="row"><button onClick={() => open(c, 'report')}>Battle Report</button><button onClick={() => open(c, 'roster')}>Roster &amp; CSV export</button></span></li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
+      {section === 'reports' && <ReportsView cloud={cloud} classrooms={active} onOpenClass={(c) => open(c, 'report')} />}
       {section === 'settings' && (
         <>
           <h1>Settings</h1>

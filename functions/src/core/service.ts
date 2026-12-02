@@ -56,6 +56,7 @@ import type {
   UpgradeReq,
 } from '../../../src/cloud/multiplayerTypes';
 import { isTeacherActive } from '../../../src/platform/entitlements';
+import { activityId, dateKey, recordAttempt, type ActivityDoc, type AttemptEvent } from '../../../src/analytics/metrics';
 import { ServiceError } from './errors';
 import type { ClockSource, Doc, DocStore, Tx } from './store';
 
@@ -84,6 +85,7 @@ const path = {
   members: (cid: string) => `classrooms/${cid}/members`,
   player: (cid: string, uid: string) => `classrooms/${cid}/players/${uid}`,
   campaign: (cid: string) => `classrooms/${cid}/battle/campaign`,
+  activity: (cid: string, date: string, uid: string) => `classrooms/${cid}/activity/${activityId(date, uid)}`,
   secrets: (cid: string) => `classrooms/${cid}/serverOnly/secrets`,
   allowlist: (email: string) => `teacherAllowlist/${email.toLowerCase()}`,
   account: (uid: string) => `teacherAccounts/${uid}`,
@@ -147,6 +149,8 @@ interface Prep {
   playerDirty: boolean;
   roster: RosterEntry[] | null;
   salt: string;
+  /** Set by an accepted submission body; recorded atomically with the player update (analytics is observational only). */
+  activity?: Omit<AttemptEvent, 'uid' | 'now' | 'tz'>;
 }
 
 type Core = { ok: true } & Doc;
@@ -200,7 +204,9 @@ export class GameService {
       if (r.index !== index) return fail('stale', 'That question was already completed. Loading your current question.');
       const value = parseAnswer(r.answer as string);
       if (value === null) return fail('not-a-number', 'Please enter a number.');
+      const first = week.currentWrong === 0; // no earlier accepted attempt at THIS question
       if (value !== question.answer) {
+        p.activity = { kind: 'daily', correct: false, first, skill: question.skill, difficulty: question.difficulty };
         week.currentWrong += 1;
         return { ok: true, correct: false, hint: hintFor(question, week.currentWrong) ?? '', wrongCount: week.currentWrong };
       }
@@ -215,6 +221,9 @@ export class GameService {
       p.campaign.stats.questions += 1;
       if (!week.activated) this.activate(p); // weekly activation: one correct Daily Review answer
       questionRepair(p.campaign, p.now);
+      // Completion: on a scheduled day (the teacher configured >= 1 question for this weekday), every question unlocked so far is done.
+      const completed = (p.settings.dailyQuestions[weekdayIndexZ(p.now, p.tz)] ?? 0) > 0 && week.questions >= this.dailyUnlocked(p);
+      p.activity = { kind: 'daily', correct: true, first, skill: question.skill, difficulty: question.difficulty, completed };
       return { ok: true, correct: true, coins, attempts };
     }) as Promise<SubmitDailyReply>;
   }
@@ -253,6 +262,7 @@ export class GameService {
       const correct = r.choice === question.correct;
       const coins = correct ? BONUS_REWARD : 0;
       player.week!.bonus[key] = { choice: r.choice as number, correct };
+      p.activity = { kind: 'bonus', correct, first: true };
       player.coins += coins;
       player.lifetimeCoins += coins;
       return { ok: true, correct, coins, explanation: question.explanation };
@@ -468,6 +478,14 @@ export class GameService {
       const core = await body(prep);
       if (!core.ok) return { ...core }; // business rejection: nothing is written
 
+      if (!isTeacher && prep.activity) {
+        // One extra read + one write per ACCEPTED attempt, in the same transaction as the reward, so a retry, a replay or a rejected
+        // submission can never change the counters (replays return above; rejections return before here).
+        const date = dateKey(now, tz);
+        const ev: AttemptEvent = { ...prep.activity, uid: caller.uid, now, tz };
+        const prev = (await tx.get<Doc>(path.activity(cid, date, caller.uid))) as unknown as ActivityDoc | undefined;
+        tx.set(path.activity(cid, date, caller.uid), recordAttempt(prev, ev) as unknown as Doc);
+      }
       if (!isTeacher && opts.requestId) {
         const ops: OpRecord[] = [...(prep.player!.recentOps ?? []), { id: opts.requestId, kind, at: now, result: core }];
         prep.player!.recentOps = ops.slice(-LIMITS.recentOps);
