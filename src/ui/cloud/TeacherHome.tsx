@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ALL_SKILLS } from '../../game/questions';
+import type { AddResult, Classroom, RosterEntry, SchoolCloud } from '../../cloud/types';
+import { GRADE_LEVELS, isValidTimezone } from '../../cloud/validation';
+import { rosterCsv } from '../../cloud/csv';
+import { practiceStorageKey } from '../../school/storage';
+import { Card } from '../components';
+import GameWorkspace from '../GameWorkspace';
+import { SharedReport } from './SharedBattle';
+import { useMultiplayer } from './useMultiplayer';
+import { useAction } from './useAsync';
+
+type Tab = 'roster' | 'report' | 'settings' | 'preview';
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const RESULT_TEXT: Record<AddResult, string> = {
+  added: 'added',
+  exists: 'already on the list',
+  invalid: 'not a valid email',
+  'wrong-domain': 'not in your school domain',
+  'class-full': 'class is full',
+};
+
+interface Props {
+  cloud: SchoolCloud;
+  classroom: Classroom;
+  email: string;
+  onUpdated: (c: Classroom) => void;
+}
+
+/** The teacher's page: class list, live Battle Report, settings, and a simulated practice game. Every action is re-checked by the server. */
+export default function TeacherHome({ cloud, classroom, email, onUpdated }: Props) {
+  const [tab, setTab] = useState<Tab>('roster');
+  return (
+    <div className="stack">
+      <Card>
+        <div className="row wrap">
+          <h2 style={{ margin: 0 }}>{classroom.name}</h2>
+          <span className="muted small">Teacher · {email}</span>
+        </div>
+        <nav className="subtabs" aria-label="Classroom sections">
+          {(
+            [
+              ['roster', 'Students'],
+              ['report', 'Battle Report (live)'],
+              ['settings', 'Curriculum & settings'],
+              ['preview', 'Simulated practice'],
+            ] as [Tab, string][]
+          ).map(([key, label]) => (
+            <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+      </Card>
+      {tab === 'roster' && <Roster cloud={cloud} classroom={classroom} />}
+      {tab === 'report' && <LiveReport cloud={cloud} classroom={classroom} />}
+      {tab === 'settings' && <SettingsForm cloud={cloud} classroom={classroom} onUpdated={onUpdated} />}
+      {tab === 'preview' && (
+        <>
+          <p className="notice">
+            Practice gameplay uses a <strong>simulated</strong> class in this browser, seeded with this class's settings. It is not connected to your
+            students. Their shared battle is in the <strong>Battle Report (live)</strong> tab.
+          </p>
+          <GameWorkspace surface="teacher-preview" embedded badge="Simulated · not your students" storageKey={practiceStorageKey('teacher-preview', classroom.id)} settings={classroom.settings} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Roster({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom }) {
+  const { busy, error, run } = useAction();
+  const [roster, setRoster] = useState<RosterEntry[] | null>(null);
+  const [paste, setPaste] = useState('');
+  const [added, setAdded] = useState<{ email: string; result: AddResult }[] | null>(null);
+  const load = useCallback(() => run(async () => setRoster(await cloud.teacher.listRoster())), [cloud, run]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<'all' | 'active' | 'removed'>('all');
+  const shown = (roster ?? []).filter((r) => (filter === 'all' || r.status === filter) && `${r.displayName} ${r.uid}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const active = roster?.filter((r) => r.status === 'active').length ?? 0;
+
+  /** One student per line: "email" or "email, nickname" (commas, tabs and spreadsheet pastes all work). */
+  const parse = () =>
+    paste
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [email, ...rest] = line.split(/[,\t;]/);
+        return { email: email.trim(), nickname: rest.join(' ').trim() || undefined };
+      });
+  const add = () => {
+    const students = parse();
+    if (!students.length) return;
+    void run(async () => {
+      setAdded(await cloud.teacher.addStudents(students));
+      setPaste('');
+      await load();
+    });
+  };
+  const exportCsv = () => {
+    const csv = rosterCsv((roster ?? []).map((r) => ({ displayName: r.displayName, status: r.status, coins: r.player?.coins ?? null, lifetimeCoins: r.player?.lifetimeCoins ?? null, upgrades: r.player?.upgrades ?? null })));
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${classroom.name.replace(/[^A-Za-z0-9_-]+/g, '-')}-roster.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <>
+      <Card title="Add students">
+        <p className="muted small">
+          Paste school email addresses, one per line. Add a nickname after a comma if you like ("maya@school.org, Maya K"). Only accounts on this list can open the game. Students never get access to this spreadsheet.
+        </p>
+        <textarea rows={5} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'maya@yourschool.org, Maya\njordan@yourschool.org'} aria-label="Student emails" style={{ width: '100%' }} />
+        <div className="row">
+          <button className="primary" disabled={busy || !paste.trim()} onClick={add}>Add to class</button>
+        </div>
+        {added && (
+          <ul className="list">
+            {added.map((a, i) => (
+              <li key={`${a.email}-${i}`}><span>{a.email || '(blank)'}</span><span className={a.result === 'added' ? 'ok' : 'muted'}>{RESULT_TEXT[a.result]}</span></li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <Card title={`Students${roster ? ` (${active} active)` : ''}`}>
+        {roster && roster.length === 0 && <p className="muted">No students yet. Add some above.</p>}
+        {roster && roster.length > 0 && (
+          <div className="row wrap" role="search" aria-label="Filter students">
+            <label className="field">Search<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or email" /></label>
+            <label className="field">Show
+              <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
+                <option value="all">Everyone</option><option value="active">Active</option><option value="removed">Removed</option>
+              </select>
+            </label>
+          </div>
+        )}
+        <ul className="list">
+          {shown.map((r) => (
+            <li key={r.uid}>
+              <span>
+                <strong>{r.displayName}</strong> <span className="muted small">{r.uid}</span> <span className={`tag ${r.status}`}>{r.status}</span>
+                {r.player && <span className="muted small"> · {r.player.coins} coins</span>}
+              </span>
+              <span className="row">
+                {r.status === 'removed' ? (
+                  <button className="primary" disabled={busy} onClick={() => void run(async () => { await cloud.teacher.setStudentStatus(r.uid, 'active'); await load(); })}>Restore</button>
+                ) : (
+                  <button
+                    disabled={busy}
+                    title="Removes this student from the class. Their progress is kept."
+                    onClick={() => {
+                      if (confirm(`Remove ${r.displayName} from this class?\n\nThey lose access and stop adding damage. Their progress is kept and you can restore them later.`))
+                        void run(async () => { await cloud.teacher.setStudentStatus(r.uid, 'removed'); await load(); });
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="row">
+          <button onClick={() => void load()} disabled={busy}>Refresh</button>
+          <button onClick={exportCsv} disabled={!roster || roster.length === 0}>Export roster (CSV)</button>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+      </Card>
+    </>
+  );
+}
+
+function SettingsForm({ cloud, classroom, onUpdated }: { cloud: SchoolCloud; classroom: Classroom; onUpdated: (c: Classroom) => void }) {
+  const { busy, error, setError, run } = useAction();
+  const [saved, setSaved] = useState(false);
+  const [name, setName] = useState(classroom.name);
+  const [grade, setGrade] = useState<string>(classroom.gradeLevel);
+  const [timezone, setTimezone] = useState(classroom.timezone);
+  const [s, setS] = useState(classroom.settings);
+
+  const save = () => {
+    if (!isValidTimezone(timezone)) return setError('That time zone is not recognized (use a name like America/Chicago).');
+    setSaved(false);
+    void run(async () => {
+      onUpdated(await cloud.teacher.updateClassroom({ name, gradeLevel: grade as Classroom['gradeLevel'], timezone, settings: s }));
+      setSaved(true);
+    });
+  };
+
+  return (
+    <Card title="Class settings">
+      <label className="field">Name<input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="field">
+        Grade level
+        <select value={grade} onChange={(e) => setGrade(e.target.value)}>
+          {GRADE_LEVELS.map((g) => <option key={g}>{g}</option>)}
+        </select>
+      </label>
+      <label className="field">Time zone<input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></label>
+      <p className="muted small">The time zone decides when each day and each weekly boss starts. Change it between weeks, not in the middle of one.</p>
+      <h3>Daily Review</h3>
+      <label className="field">
+        Question difficulty
+        <select value={s.difficultyPreset} onChange={(e) => setS({ ...s, difficultyPreset: e.target.value as typeof s.difficultyPreset })}>
+          <option value="foundations">Foundations</option>
+          <option value="balanced">Balanced</option>
+          <option value="challenge">Challenge</option>
+        </select>
+      </label>
+      <div className="field">
+        Questions per day
+        <div className="days">
+          {DAYS.map((d, i) => (
+            <label key={d} className="small">
+              {d}
+              <input type="number" min={0} max={20} value={s.dailyQuestions[i]} onChange={(e) => setS({ ...s, dailyQuestions: s.dailyQuestions.map((n, j) => (j === i ? Number(e.target.value) : n)) })} />
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        Skills
+        <div className="checks">
+          {ALL_SKILLS.map((k) => (
+            <label key={k}>
+              <input type="checkbox" checked={s.skills.includes(k)} onChange={(e) => setS({ ...s, skills: e.target.checked ? [...s.skills, k] : s.skills.filter((x) => x !== k) })} /> {k}
+            </label>
+          ))}
+        </div>
+      </div>
+      <label><input type="checkbox" checked={s.bonusEnabled} onChange={(e) => setS({ ...s, bonusEnabled: e.target.checked })} /> Bonus Questions</label>
+      <label><input type="checkbox" checked={s.requireMathForUpgrades} onChange={(e) => setS({ ...s, requireMathForUpgrades: e.target.checked })} /> Students must type their remaining coins to buy an upgrade</label>
+      <label className="field">
+        Boss difficulty
+        <select value={s.bossDifficulty} onChange={(e) => setS({ ...s, bossDifficulty: e.target.value as typeof s.bossDifficulty })}>
+          <option value="easy">Easy</option>
+          <option value="normal">Normal</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      {saved && <p className="ok">Saved.</p>}
+      <div className="row"><button className="primary" disabled={busy} onClick={save}>Save settings</button></div>
+    </Card>
+  );
+}
+
+/** The teacher's Battle Report: reads the shared campaign the server maintains, never the local practice state. */
+function LiveReport({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom }) {
+  const mp = useMultiplayer(cloud, classroom);
+  const c = mp.projection?.state ?? null;
+  return (
+    <div className="stack">
+      {mp.error && <p className="error" role="alert">{mp.error}</p>}
+      {!c && !mp.error && <p className="muted">Loading the shared battle…</p>}
+      {c && <SharedReport c={c} now={mp.now} className={classroom.name} settings={classroom.settings} />}
+      <div className="row"><button onClick={() => void mp.sync()}>Refresh now</button></div>
+    </div>
+  );
+}

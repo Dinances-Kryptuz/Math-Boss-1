@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CampaignState } from '../../game/campaign';
-import { projectCampaign, viewOfPlayer, type Projection } from '../../cloud/liveState';
+import { projectCampaign, type Projection } from '../../cloud/liveState';
 import { toCloudError } from '../../cloud/errors';
 import type { PlayerView, StateReply } from '../../cloud/multiplayerTypes';
-import type { Classroom, Cloud } from '../../cloud/types';
+import type { Classroom, SchoolCloud } from '../../cloud/types';
+import { nextPollDelay } from '../../school/polling';
 
 export interface Multiplayer {
   campaign: CampaignState | null;
@@ -13,46 +14,22 @@ export interface Multiplayer {
   now: number;
   error: string;
   sync: () => Promise<void>;
-  /** Feed an action's reply back in so the screen updates immediately (the listeners confirm it right after). */
+  /** Feed an action's reply back in so the screen updates immediately (the next poll confirms it). */
   apply: (r: StateReply) => void;
 }
 
-/**
- * True while the tab is visible, plus a short grace period after it is hidden. A tab left open in the background must not keep a
- * Firestore listener running: every campaign write is billed as one read per listening client, all day long.
- */
-function useTabActive(graceMs = 120_000): boolean {
-  const [active, setActive] = useState(true);
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onChange = () => {
-      if (timer) clearTimeout(timer);
-      if (document.visibilityState === 'visible') setActive(true);
-      else timer = setTimeout(() => setActive(false), graceMs);
-    };
-    document.addEventListener('visibilitychange', onChange);
-    onChange();
-    return () => {
-      document.removeEventListener('visibilitychange', onChange);
-      if (timer) clearTimeout(timer);
-    };
-  }, [graceMs]);
-  return active;
-}
+const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
 /**
- * Shared state (one listener on the classroom's campaign document) + scoped personal state (the student's own player document).
- * All numbers come from the server. The screen only projects them forward in time for smooth display and re-syncs when a
- * projection reaches an event that needs the server (new week or new boss).
+ * The shared battle, kept fresh by polling (Apps Script has no push channel). One request at a time; every few seconds while the
+ * tab is visible, every minute while hidden, and exponentially slower after errors. The server answers most polls from its cache
+ * without taking the write lock. Between polls the screen projects the last authoritative state forward for smooth display and
+ * asks the server to settle only when the projection reaches an event that needs it (new week or new boss).
  */
-export function useMultiplayer(cloud: Cloud, classroom: Classroom, role: 'student' | 'teacher'): Multiplayer {
-  // Keyed by value, not object identity: a re-created classroom object with the same settings must not tear down and recreate the
-  // listeners (each re-subscription re-reads the documents).
+export function useMultiplayer(cloud: SchoolCloud, classroom: Classroom): Multiplayer {
   const settingsKey = JSON.stringify(classroom.settings);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ctx = useMemo(() => ({ timeZone: classroom.timezone, settings: classroom.settings }), [classroom.timezone, settingsKey]);
-  const tabActive = useTabActive();
   const [campaign, setCampaign] = useState<CampaignState | null>(null);
   const [me, setMe] = useState<PlayerView | null>(null);
   const [error, setError] = useState('');
@@ -60,6 +37,8 @@ export function useMultiplayer(cloud: Cloud, classroom: Classroom, role: 'studen
   const [now, setNow] = useState(() => Date.now());
   const campaignRef = useRef<CampaignState | null>(null);
   const lastSync = useRef(0);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const failures = useRef(0);
 
   const takeCampaign = useCallback((c: CampaignState | null) => {
     if (!c) return;
@@ -78,40 +57,56 @@ export function useMultiplayer(cloud: Cloud, classroom: Classroom, role: 'studen
     [takeCampaign],
   );
 
-  const sync = useCallback(async () => {
+  const sync = useCallback((): Promise<void> => {
+    if (inFlight.current) return inFlight.current;
     lastSync.current = Date.now();
-    try {
-      const r = await cloud.game.sync(classroom.id);
-      if (r.ok) {
-        setError('');
-        apply(r);
-      } else setError(r.reason);
-    } catch (e) {
-      setError(toCloudError(e).message);
-    }
+    const p = (async () => {
+      try {
+        const r = await cloud.game.sync(classroom.id);
+        if (r.ok) {
+          failures.current = 0;
+          setError('');
+          apply(r);
+        } else {
+          failures.current += 1;
+          setError(r.reason);
+        }
+      } catch (e) {
+        failures.current += 1;
+        setError(toCloudError(e).message);
+      } finally {
+        inFlight.current = null;
+      }
+    })();
+    inFlight.current = p;
+    return p;
   }, [cloud, classroom.id, apply]);
 
   useEffect(() => {
-    if (!tabActive) return; // listeners are detached while the tab sits in the background; they come back (with a sync) on return
-    void sync();
-    const offC = cloud.live.watchCampaign(classroom.id, takeCampaign, (e) => setError(e.message));
-    const offP =
-      role === 'student'
-        ? cloud.live.watchMyPlayer(
-            classroom.id,
-            (p) => {
-              if (p && campaignRef.current) setMe(viewOfPlayer(p, campaignRef.current, ctx, Date.now() + offset.current));
-            },
-            (e) => setError(e.message),
-          )
-        : () => {};
-    const timer = setInterval(() => setNow(Date.now() + offset.current), 1000);
-    return () => {
-      offC();
-      offP();
-      clearInterval(timer);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loop = async () => {
+      await sync();
+      if (stopped) return;
+      timer = setTimeout(loop, nextPollDelay({ hidden: isHidden(), failures: failures.current, random: Math.random() }));
     };
-  }, [cloud, classroom.id, role, ctx, sync, takeCampaign, tabActive]);
+    void loop();
+    const onVisible = () => {
+      if (!isHidden() && Date.now() - lastSync.current > 3_000) {
+        if (timer) clearTimeout(timer);
+        failures.current = 0;
+        void loop();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const tick = setInterval(() => setNow(Date.now() + offset.current), 1000);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      clearInterval(tick);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [sync]);
 
   const projection = useMemo(() => (campaign ? projectCampaign(campaign, now, ctx) : null), [campaign, now, ctx]);
 

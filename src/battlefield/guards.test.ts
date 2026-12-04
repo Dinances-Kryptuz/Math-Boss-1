@@ -14,9 +14,9 @@ const stripComments = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(
 const VISUAL = [...src('src/battlefield'), ...src('src/ui/game')];
 
 describe('the animated battlefield is purely visual', () => {
-  it('cannot reach Firebase, the cloud layer or the network, so no animation can write or settle anything', () => {
+  it('cannot reach the server layer or the network, so no animation can write or settle anything', () => {
     for (const f of VISUAL) {
-      assert.ok(!/from ['"][./]*(\.\.\/)*cloud\/|from ['"]firebase|httpsCallable|setDoc|updateDoc|addDoc|runTransaction|\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon/.test(f.text), `${f.name} must not touch Firebase or the network`);
+      assert.ok(!/from ['"][./]*(\.\.\/)*cloud\/|google\.script|mbCall|runTransaction|\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon/.test(f.text), `${f.name} must not touch the server or the network`);
     }
   });
   it('uses no randomness or wall-clock reads at render time (positions and timing derive from identity)', () => {
@@ -34,7 +34,7 @@ describe('the animated battlefield is purely visual', () => {
     assert.ok(!/@import|url\(\s*['"]?https?:/.test(css), 'no remote CSS or fonts');
   });
   it('student screens never import teacher tools or developer tools, and never list the roster', () => {
-    for (const f of ['src/ui/cloud/MultiplayerStudent.tsx', 'src/ui/cloud/StudentFlow.tsx']) {
+    for (const f of ['src/ui/cloud/MultiplayerStudent.tsx']) {
       const t = read(f);
       assert.ok(!/Teacher|DevPanel|devTools|game\/dev/.test(t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')), `${f} stays student-only`);
       assert.ok(!/listMembers|listRoster|getRoster|teacher\./.test(t), `${f} must not read the roster`);

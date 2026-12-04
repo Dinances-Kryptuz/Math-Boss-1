@@ -22,7 +22,7 @@
   },
   "include": [
     "src",
-    "functions/src/core",
+    "apps-script/src",
     "vite.config.ts"
   ]
 }

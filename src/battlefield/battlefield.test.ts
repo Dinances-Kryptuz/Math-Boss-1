@@ -62,7 +62,7 @@ describe('stable cosmetic character classes', () => {
   });
   it('all three classes share the exact same combat numbers (no class bonuses exist in the combat code)', async () => {
     const { readFileSync } = await import('node:fs');
-    const combat = ['src/game/upgrades.ts', 'src/game/core.ts', 'src/game/campaign.ts', 'src/game/engine.ts', 'functions/src/core/service.ts'].map((f) => readFileSync(f, 'utf8')).join('\n');
+    const combat = ['src/game/upgrades.ts', 'src/game/core.ts', 'src/game/campaign.ts', 'src/game/engine.ts', 'apps-script/src/core/service.ts'].map((f) => readFileSync(f, 'utf8')).join('\n');
     assert.ok(!/\b(warrior|ranger|mage|characterClass|classForUid)\b/i.test(combat), 'combat code must not know about character classes');
   });
   it('the demo classmates show all three classes', () => {

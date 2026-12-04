@@ -20,7 +20,7 @@ export interface Projection {
 
 /** Estimates the campaign at `now` from the last authoritative state. Display only; the server's next write is final. */
 export function projectCampaign(c: CampaignState, now: number, ctx: ProjectionContext): Projection {
-  const copy = structuredClone(c);
+  const copy: CampaignState = JSON.parse(JSON.stringify(c));
   if (now <= c.lastSettledAt || c.weekIndex === 0) return { state: copy, needsServer: false, ageMs: 0 };
   const res = settleCampaign(copy, now, ctx, { projection: true });
   return { state: copy, needsServer: res.needsRoster, ageMs: now - c.lastSettledAt };

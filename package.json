@@ -4,35 +4,22 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev": "vite --open /preview.html",
+    "build": "tsc --noEmit && node apps-script/build.mjs",
+    "build:apps-script": "node apps-script/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test \"src/**/*.test.ts\" \"functions/src/**/*.test.ts\"",
-    "balance": "node --import tsx src/sim/cli.ts",
-    "emulators": "node scripts/emulators.mjs",
-    "test:rules": "firebase emulators:exec --only firestore \"node --import tsx --test firestore-tests/rules.test.ts\"",
-    "build:functions": "node functions/build.mjs",
-    "emulators:dev": "node scripts/emulators-dev.mjs",
-    "test:integration": "node scripts/integration.mjs",
-    "dev:emulator": "vite --mode emulator",
-    "seed:bonus": "node --import tsx scripts/seed-bonus-bank.ts",
-    "seed:bonus:emulator": "node --import tsx scripts/seed-bonus-bank.ts functions/dev-fixtures/bonus-bank.dev.json --emulator",
-    "deploy:check": "node --import tsx scripts/deploy.ts --check",
-    "deploy:live": "node --import tsx scripts/deploy.ts"
+    "test": "node --import tsx --test \"src/**/*.test.ts\" \"apps-script/src/**/*.test.ts\"",
+    "balance": "node --import tsx src/sim/cli.ts"
   },
   "dependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "firebase": "^11.1.0"
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^4.0.1",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "firebase-tools": "^13.29.1",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",

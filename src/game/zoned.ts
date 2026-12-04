@@ -23,7 +23,19 @@ function formatter(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
+/**
+ * Apps Script's documented time API is Utilities.formatDate, so the server installs this hook and never depends on Intl being present.
+ * Browsers and tests leave it unset and use Intl.
+ */
+export interface ZoneBackend {
+  parts(t: number, tz: string): ZonedParts;
+  valid(tz: string): boolean;
+}
+let zoneBackend: ZoneBackend | null = null;
+export const setZoneBackend = (b: ZoneBackend | null): void => void (zoneBackend = b);
+
 export function isValidTimeZone(tz: string): boolean {
+  if (zoneBackend) return zoneBackend.valid(tz);
   try {
     formatter(tz).format(0);
     return true;
@@ -42,6 +54,7 @@ export interface ZonedParts {
 }
 
 export function zonedParts(t: number, tz: string): ZonedParts {
+  if (zoneBackend) return zoneBackend.parts(t, tz);
   const out: Record<string, number> = {};
   for (const p of formatter(tz).formatToParts(new Date(t))) if (p.type !== 'literal') out[p.type] = Number(p.value);
   return { year: out.year, month: out.month, day: out.day, hour: out.hour % 24, minute: out.minute, second: out.second };

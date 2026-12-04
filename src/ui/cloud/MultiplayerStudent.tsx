@@ -8,14 +8,13 @@ import { characterStats, dps, upgradeCost } from '../../game/upgrades';
 import type { UpgradeKey, Upgrades } from '../../game/types';
 import { toCloudError } from '../../cloud/errors';
 import type { PlayerView, PublicBonus, PublicQuestion } from '../../cloud/multiplayerTypes';
-import type { Classroom, Cloud } from '../../cloud/types';
+import type { Classroom, SchoolCloud } from '../../cloud/types';
 import Battlefield from '../../battlefield/Battlefield';
 import { viewFromCampaign } from '../../battlefield/view';
 import { etaToDefeat } from '../../cloud/liveState';
 import { HammerIcon, ScrollIcon, StarIcon, SwordIcon } from '../game/icons';
 import { Panel, StudentHud, focusNoScroll } from '../game/kit';
 import { BattleFacts, DailyCard, DailyProgress, JoinPrompt, ProjectGrid, UpgradeGrid, upgradeRows } from '../game/panels';
-import ClockPanel from './ClockPanel';
 import { useMultiplayer, type Multiplayer } from './useMultiplayer';
 
 type Feedback = { kind: 'good' | 'bad' | 'info'; text: string } | null;
@@ -25,8 +24,8 @@ type Feedback = { kind: 'good' | 'bad' | 'info'; text: string } | null;
  * class, and coins, rewards, upgrades and donations are decided by Cloud Functions. This screen only sends intents.
  * The battlefield is a picture of that shared state; it never sends anything itself.
  */
-export default function MultiplayerStudent({ cloud, classroom, onBack }: { cloud: Cloud; classroom: Classroom; onBack?: () => void }) {
-  const mp = useMultiplayer(cloud, classroom, 'student');
+export default function MultiplayerStudent({ cloud, classroom, onBack }: { cloud: SchoolCloud; classroom: Classroom; onBack?: () => void }) {
+  const mp = useMultiplayer(cloud, classroom);
   const c = mp.projection?.state ?? null;
   const me = mp.me;
   const view = useMemo(() => (c ? viewFromCampaign(c, mp.now, classroom.id, me ? { uid: me.uid, activated: me.activated } : null) : null), [c, mp.now, classroom.id, me?.uid, me?.activated]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,7 +68,6 @@ export default function MultiplayerStudent({ cloud, classroom, onBack }: { cloud
           </Panel>
         </div>
       )}
-      <ClockPanel cloud={cloud} onChanged={mp.sync} />
     </div>
   );
 }
@@ -102,7 +100,7 @@ function useCall() {
   return { busy, error, run };
 }
 
-function Daily({ cloud, classroom, mp }: { cloud: Cloud; classroom: Classroom; mp: Multiplayer }) {
+function Daily({ cloud, classroom, mp }: { cloud: SchoolCloud; classroom: Classroom; mp: Multiplayer }) {
   const { busy, error, run } = useCall();
   const [q, setQ] = useState<{ question: PublicQuestion | null; index: number } | null>(null);
   const [input, setInput] = useState('');
@@ -180,7 +178,7 @@ function Daily({ cloud, classroom, mp }: { cloud: Cloud; classroom: Classroom; m
   );
 }
 
-function Bonus({ cloud, classroom, mp }: { cloud: Cloud; classroom: Classroom; mp: Multiplayer }) {
+function Bonus({ cloud, classroom, mp }: { cloud: SchoolCloud; classroom: Classroom; mp: Multiplayer }) {
   const { busy, error, run } = useCall();
   const [data, setData] = useState<{ enabled: boolean; questions: PublicBonus[] } | null>(null);
   const [selected, setSelected] = useState<Record<number, number>>({});
@@ -239,7 +237,7 @@ function statText(key: UpgradeKey, u: Upgrades): string {
   return `${c.critMultiplier.toFixed(1)}× crit damage`;
 }
 
-function UpgradesTab({ cloud, classroom, mp, me }: { cloud: Cloud; classroom: Classroom; mp: Multiplayer; me: PlayerView }) {
+function UpgradesTab({ cloud, classroom, mp, me }: { cloud: SchoolCloud; classroom: Classroom; mp: Multiplayer; me: PlayerView }) {
   const { busy, error, run } = useCall();
   const [pending, setPending] = useState<UpgradeKey | null>(null);
   const [value, setValue] = useState('');
@@ -281,7 +279,7 @@ function UpgradesTab({ cloud, classroom, mp, me }: { cloud: Cloud; classroom: Cl
   );
 }
 
-function ProjectsTab({ cloud, classroom, mp, me }: { cloud: Cloud; classroom: Classroom; mp: Multiplayer; me: PlayerView }) {
+function ProjectsTab({ cloud, classroom, mp, me }: { cloud: SchoolCloud; classroom: Classroom; mp: Multiplayer; me: PlayerView }) {
   const { busy, error, run } = useCall();
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');

@@ -390,7 +390,7 @@ export function settleCampaign(c: CampaignState, target: number, ctx: SettleCont
 export function settlementNeedsRoster(c: CampaignState, target: number, ctx: SettleContext): boolean {
   if (target <= c.lastSettledAt) return false;
   if (c.weekIndex === 0) return true;
-  const probe: CampaignState = structuredClone(c);
+  const probe: CampaignState = JSON.parse(JSON.stringify(c)); // a plain JSON copy: Apps Script has no documented clone helper
   return settleCampaign(probe, target, ctx, { projection: true }).needsRoster;
 }
 

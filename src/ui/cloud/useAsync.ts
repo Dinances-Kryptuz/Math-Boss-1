@@ -12,7 +12,7 @@ export function useAction() {
       return await fn();
     } catch (e) {
       const err = toCloudError(e);
-      if (err.code !== 'popup_closed') setError(err.message);
+      setError(err.message);
       return undefined;
     } finally {
       setBusy(false);
