@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ALL_SKILLS } from '../../game/questions';
-import type { AddResult, Classroom, RosterEntry, SchoolCloud } from '../../cloud/types';
+import type { AddResult, BonusImportResult, Classroom, RosterEntry, SchoolCloud } from '../../cloud/types';
 import { GRADE_LEVELS, isValidTimezone } from '../../cloud/validation';
 import { rosterCsv } from '../../cloud/csv';
+import { IMPORT_TEMPLATE_CSV } from '../../cloud/bonusTemplate';
 import { practiceStorageKey } from '../../school/storage';
 import { Card } from '../components';
 import GameWorkspace from '../GameWorkspace';
@@ -10,7 +11,7 @@ import { SharedReport } from './SharedBattle';
 import { useMultiplayer } from './useMultiplayer';
 import { useAction } from './useAsync';
 
-type Tab = 'roster' | 'report' | 'settings' | 'preview';
+type Tab = 'roster' | 'report' | 'questions' | 'settings' | 'preview';
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const RESULT_TEXT: Record<AddResult, string> = {
   added: 'added',
@@ -42,6 +43,7 @@ export default function TeacherHome({ cloud, classroom, email, onUpdated }: Prop
             [
               ['roster', 'Students'],
               ['report', 'Battle Report (live)'],
+              ['questions', 'Import questions'],
               ['settings', 'Curriculum & settings'],
               ['preview', 'Simulated practice'],
             ] as [Tab, string][]
@@ -54,6 +56,7 @@ export default function TeacherHome({ cloud, classroom, email, onUpdated }: Prop
       </Card>
       {tab === 'roster' && <Roster cloud={cloud} classroom={classroom} />}
       {tab === 'report' && <LiveReport cloud={cloud} classroom={classroom} />}
+      {tab === 'questions' && <ImportQuestions cloud={cloud} />}
       {tab === 'settings' && <SettingsForm cloud={cloud} classroom={classroom} onUpdated={onUpdated} />}
       {tab === 'preview' && (
         <>
@@ -65,6 +68,68 @@ export default function TeacherHome({ cloud, classroom, email, onUpdated }: Prop
         </>
       )}
     </div>
+  );
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Teacher import of Bonus Questions: paste or choose a CSV/TSV, check it, then import. Answers stay on the server. */
+function ImportQuestions({ cloud }: { cloud: SchoolCloud }) {
+  const { busy, error, run } = useAction();
+  const [text, setText] = useState('');
+  const [mode, setMode] = useState<'append' | 'replace'>('append');
+  const [result, setResult] = useState<BonusImportResult | null>(null);
+  const send = (commit: boolean) =>
+    void run(async () => {
+      setResult(await cloud.teacher.importBonus(text, mode, commit));
+      if (commit) setText('');
+    });
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setResult(null);
+    setText(await f.text());
+  };
+  return (
+    <Card title="Import Bonus Questions">
+      <p className="muted small">
+        Bonus Questions are multiple choice (2 to 4 choices), three per week. Paste rows copied from a spreadsheet, or choose a .csv file. The first row must be a header:
+        <code> question, choice A, choice B, choice C, choice D, correct (A-D), explanation</code>. An <code>id</code> column is optional. The answers are stored privately in the spreadsheet and are never sent to students before they answer.
+      </p>
+      <div className="row wrap">
+        <button onClick={() => download('math-boss-questions-template.csv', IMPORT_TEMPLATE_CSV)}>Download a template</button>
+        <label className="field">Choose a file<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" onChange={(e) => void onFile(e.target.files?.[0])} /></label>
+      </div>
+      <textarea rows={8} value={text} onChange={(e) => { setText(e.target.value); setResult(null); }} aria-label="Questions to import" placeholder={'question,choice A,choice B,choice C,choice D,correct (A-D),explanation\nWhat is 7 x 8?,54,56,58,64,B,7 x 8 = 56.'} style={{ width: '100%' }} />
+      <div className="row wrap">
+        <label><input type="radio" name="mode" checked={mode === 'append'} onChange={() => { setMode('append'); setResult(null); }} /> Add to the existing questions</label>
+        <label><input type="radio" name="mode" checked={mode === 'replace'} onChange={() => { setMode('replace'); setResult(null); }} /> Replace all existing questions</label>
+      </div>
+      <div className="row">
+        <button disabled={busy || !text.trim()} onClick={() => send(false)}>Check</button>
+        <button className="primary" disabled={busy || !text.trim()} onClick={() => send(true)}>Import</button>
+      </div>
+      {error && <p className="feedback bad">{error}</p>}
+      {result && result.problems.length > 0 && (
+        <div className="feedback bad" role="alert">
+          <p>Nothing was imported. Fix these and try again:</p>
+          <ul>{result.problems.slice(0, 30).map((p, i) => <li key={i}>{p.row > 0 ? `Row ${p.row}: ` : ''}{p.message}</li>)}</ul>
+          {result.problems.length > 30 && <p>…and {result.problems.length - 30} more.</p>}
+        </div>
+      )}
+      {result && result.ok && (
+        <div className="feedback good">
+          <p>{result.imported ? `Imported ${result.valid} question${result.valid === 1 ? '' : 's'}. The bank now has ${result.total}.` : `Looks good: ${result.valid} question${result.valid === 1 ? '' : 's'} ready. The bank would have ${result.total}. Click Import to save.`}</p>
+          {result.warnings.map((w) => <p key={w} className="muted small">{w}</p>)}
+        </div>
+      )}
+    </Card>
   );
 }
 

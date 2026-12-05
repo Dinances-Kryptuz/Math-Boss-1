@@ -7,6 +7,7 @@
 //   3. The web app must run as the spreadsheet owner. A deployment that runs as the visiting user cannot read the private sheets, and
 //      an owner mismatch means someone copied the code into another account: both are refused.
 //   4. Role comes from the protected Teachers and Roster sheets, read on the server for every call.
+import type { BonusImporter } from './sheets/bonusSheet';
 import { PROJECT_KEYS, UPGRADE_KEYS } from '../../src/game/constants';
 import { isValidTimeZone } from '../../src/game/zoned';
 import { GRADE_LEVELS, NAME_MAX, validateDisplayName, validateSettings } from '../../src/cloud/validation';
@@ -33,12 +34,14 @@ export interface AppDeps {
   /** Best-effort audit trail for teacher actions. */
   audit?: (who: string, action: string, detail: string) => void;
   log?: (msg: string) => void;
+  /** Teacher question import (writes the private BonusBank sheet). Absent = import unavailable. */
+  bonusImport?: BonusImporter;
 }
 
 type Json = Record<string, unknown>;
 const EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
 const GAME_CALLS = new Set(['sync', 'getDaily', 'submitDaily', 'getBonus', 'submitBonus', 'upgrade', 'donate']);
-const TEACHER_CALLS = new Set(['roster', 'addStudents', 'setStudentStatus', 'updateClassroom']);
+const TEACHER_CALLS = new Set(['roster', 'addStudents', 'setStudentStatus', 'updateClassroom', 'importBonus']);
 
 const fail = (code: string, reason: string): Fail => ({ ok: false, code, reason });
 
@@ -145,6 +148,7 @@ async function dispatch(deps: AppDeps, name: string, args: unknown): Promise<Jso
       case 'roster': return roster(deps, exact(args, []));
       case 'addStudents': return addStudents(deps, caller, domains, exact(args, ['students']));
       case 'setStudentStatus': return setStudentStatus(deps, caller, exact(args, ['email', 'status']));
+      case 'importBonus': return importBonus(deps, caller, exact(args, ['text', 'mode', 'commit']));
       default: return updateClassroom(deps, caller, exact(args, ['name', 'gradeLevel', 'timezone', 'settings']));
     }
   }
@@ -152,6 +156,16 @@ async function dispatch(deps: AppDeps, name: string, args: unknown): Promise<Jso
 }
 
 // ---------------------------------------------------------------------------------------------------- teacher operations
+async function importBonus(deps: AppDeps, caller: Caller, a: Json): Promise<Json> {
+  if (!deps.bonusImport) throw new ServiceError('failed-precondition', 'Question import is not available here.');
+  if (typeof a.text !== 'string') throw new ServiceError('invalid-argument', 'Paste or choose the questions first.');
+  if (a.mode !== 'append' && a.mode !== 'replace') throw new ServiceError('invalid-argument', 'Choose add or replace.');
+  if (typeof a.commit !== 'boolean') throw new ServiceError('invalid-argument', 'Malformed request.');
+  const r = await deps.bonusImport.run(a.text, a.mode, a.commit);
+  if (r.imported) deps.audit?.(caller.uid, 'importBonus', `${r.valid} questions, ${a.mode}`);
+  return { ok: true, result: r } as unknown as Json; // the call itself succeeded even when the file has problems: they are in `result`
+}
+
 async function roster(deps: AppDeps, _args: Json): Promise<Json> {
   const { members, players } = await deps.store.runTransaction(async (tx) => ({
     members: await tx.list<Doc>(`classrooms/${CLASSROOM}/members`),

@@ -5,7 +5,7 @@ import { setZoneBackend } from '../../../src/game/zoned';
 import { GameService } from '../core/service';
 import { handleCall, type AppDeps } from '../app';
 import { SHEET } from '../sheets/backend';
-import { SheetsBonusBank } from '../sheets/bonusSheet';
+import { BonusImporter, SheetsBonusBank } from '../sheets/bonusSheet';
 import { SheetsDocStore } from '../sheets/sheetsStore';
 import { runSelfTest, runSetup, type SetupEnv, type SetupReport } from '../setup';
 import { GasBackend, GasCache, GasLocker, gasTriggers, gasZone } from './gasAdapters';
@@ -52,7 +52,8 @@ const effectiveEmail = (): string => {
 function build() {
   setZoneBackend(gasZone);
   const backend = new GasBackend(openSpreadsheet());
-  const store = new SheetsDocStore(backend, new GasLocker(), new GasCache());
+  const locker = new GasLocker();
+  const store = new SheetsDocStore(backend, locker, new GasCache());
   const log = (m: string) => console.error(m);
   const service = new GameService({
     store,
@@ -64,6 +65,7 @@ function build() {
     store,
     service,
     identity: { activeEmail, effectiveEmail },
+    bonusImport: new BonusImporter(backend, locker, () => store.invalidateAll()),
     now: () => Date.now(),
     log,
     audit: (who, action, detail) => {

@@ -5,11 +5,10 @@
 // imported by the production entry, and is not in Code.gs or the deployed Index.html (a test scans both for the marker above).
 import { generateDailyQuestion } from '../../game/questions';
 import { GameService } from '../../../apps-script/src/core/service';
-import { staticBonusBank } from '../../../apps-script/src/core/bonusBank';
 import { handleCall, type AppDeps } from '../../../apps-script/src/app';
 import { FakeCache, FakeLocker, FakeSpreadsheet } from '../../../apps-script/src/sheets/fakes';
 import { SheetsDocStore } from '../../../apps-script/src/sheets/sheetsStore';
-import { readBonusSheet } from '../../../apps-script/src/sheets/bonusSheet';
+import { BonusImporter, SheetsBonusBank } from '../../../apps-script/src/sheets/bonusSheet';
 import { SHEET } from '../../../apps-script/src/sheets/backend';
 import { runSetup, type SetupEnv } from '../../../apps-script/src/setup';
 import { isValidTimezone } from '../../cloud/validation';
@@ -48,7 +47,8 @@ export async function createPreviewServer(): Promise<PreviewServer> {
     sheet = new FakeSpreadsheet('preview-sheet');
     sheet.setTimeZone('America/Chicago');
     const cache = new FakeCache(() => nowMs());
-    const store = new SheetsDocStore(sheet, new FakeLocker(), cache, { now: nowMs });
+    const locker = new FakeLocker();
+    const store = new SheetsDocStore(sheet, locker, cache, { now: nowMs });
     const env: SetupEnv = {
       backend: sheet,
       runnerEmail: () => TEACHER_EMAIL,
@@ -60,9 +60,9 @@ export async function createPreviewServer(): Promise<PreviewServer> {
       invalidateCache: () => store.invalidateAll(),
     };
     runSetup(env);
-    const bonus = staticBonusBank(readBonusSheet(sheet));
+    const bonus = new SheetsBonusBank(sheet, store);
     service = new GameService({ store, clock: async () => nowMs(), bonusBank: bonus });
-    deps = { store, service, identity: { activeEmail: () => active, effectiveEmail: () => TEACHER_EMAIL }, now: nowMs };
+    deps = { store, service, identity: { activeEmail: () => active, effectiveEmail: () => TEACHER_EMAIL }, now: nowMs, bonusImport: new BonusImporter(sheet, locker, () => store.invalidateAll()) };
     const save = active;
     active = TEACHER_EMAIL;
     await handleCall(deps, 'addStudents', JSON.stringify({ students: FAKE_STUDENTS }));

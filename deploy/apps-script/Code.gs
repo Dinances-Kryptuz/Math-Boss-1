@@ -1436,7 +1436,7 @@ var MB = (() => {
   var API_VERSION = 1;
   var EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
   var GAME_CALLS = /* @__PURE__ */ new Set(["sync", "getDaily", "submitDaily", "getBonus", "submitBonus", "upgrade", "donate"]);
-  var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom"]);
+  var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom", "importBonus"]);
   var fail2 = (code, reason) => ({ ok: false, code, reason });
   var classroomInfo = (d) => ({
     id: CLASSROOM,
@@ -1527,11 +1527,22 @@ var MB = (() => {
           return addStudents(deps, caller, domains, exact(args, ["students"]));
         case "setStudentStatus":
           return setStudentStatus(deps, caller, exact(args, ["email", "status"]));
+        case "importBonus":
+          return importBonus(deps, caller, exact(args, ["text", "mode", "commit"]));
         default:
           return updateClassroom(deps, caller, exact(args, ["name", "gradeLevel", "timezone", "settings"]));
       }
     }
     throw new ServiceError("invalid-argument", "Unknown request.");
+  }
+  function importBonus(deps, caller, a) {
+    if (!deps.bonusImport) throw new ServiceError("failed-precondition", "Question import is not available here.");
+    if (typeof a.text !== "string") throw new ServiceError("invalid-argument", "Paste or choose the questions first.");
+    if (a.mode !== "append" && a.mode !== "replace") throw new ServiceError("invalid-argument", "Choose add or replace.");
+    if (typeof a.commit !== "boolean") throw new ServiceError("invalid-argument", "Malformed request.");
+    const r = deps.bonusImport.run(a.text, a.mode, a.commit);
+    if (r.imported) deps.audit?.(caller.uid, "importBonus", `${r.valid} questions, ${a.mode}`);
+    return { ok: true, result: r };
   }
   function roster(deps, _args) {
     const { members, players } = deps.store.runTransaction((tx) => ({
@@ -1686,8 +1697,114 @@ var MB = (() => {
   var CELL_LIMIT = 49e3;
   var safeCell = (v) => /^[=+\-@]/.test(v) ? `'${v}` : v;
 
-  // apps-script/src/sheets/bonusSheet.ts
+  // apps-script/src/core/bonusImport.ts
+  var IMPORT_LIMITS = { maxRows: 500, maxBank: 2e3, prompt: 400, choice: 120, explanation: 600, text: 4e5 };
   var LETTERS = ["A", "B", "C", "D"];
+  function splitTable(text, delimiter) {
+    const rows = [];
+    let row = [];
+    let cell = "";
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') {
+            cell += '"';
+            i++;
+          } else quoted = false;
+        } else cell += ch;
+      } else if (ch === '"' && cell === "") quoted = true;
+      else if (ch === delimiter) {
+        row.push(cell);
+        cell = "";
+      } else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell);
+        cell = "";
+        rows.push(row);
+        row = [];
+      } else cell += ch;
+    }
+    if (cell !== "" || row.length) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  }
+  var norm = (h) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+  function fieldOf(header) {
+    const n = norm(header);
+    if (n === "id") return "id";
+    if (n === "question" || n === "prompt" || n === "questiontext") return "prompt";
+    if (/^(choice|option|answer)?[a-d]$/.test(n) && n !== "answer") return n.slice(-1);
+    if (n.startsWith("correct") || n === "answer" || n === "key") return "correct";
+    if (n === "explanation" || n === "why" || n === "rationale" || n === "solution") return "explanation";
+    return null;
+  }
+  function parseBonusImport(raw, existingIds = []) {
+    const problems = [];
+    const fail3 = (row, message) => ({ questions: [], problems: [...problems, { row, message }] });
+    if (typeof raw !== "string" || raw.length > IMPORT_LIMITS.text) return fail3(0, "That file is too large. Import fewer questions at a time.");
+    const text = raw.replace(/^﻿/, "");
+    if (!text.trim()) return fail3(0, "Nothing to import: paste the questions or choose a file.");
+    const firstLine = text.split(/\r?\n/, 1)[0];
+    const tabs = (firstLine.match(/\t/g) ?? []).length;
+    const commas = (firstLine.match(/,/g) ?? []).length;
+    const table = splitTable(text, tabs > commas ? "	" : ",");
+    if (table.length < 2) return fail3(0, "The first row must be a header row (question, choice A, choice B, choice C, choice D, correct, explanation) followed by at least one question.");
+    const cols = /* @__PURE__ */ new Map();
+    table[0].forEach((h, i) => {
+      const f = fieldOf(h);
+      if (f && !cols.has(f)) cols.set(f, i);
+    });
+    for (const need of ["prompt", "a", "b", "correct"]) {
+      if (!cols.has(need)) return fail3(1, `The header row has no "${need === "prompt" ? "question" : need === "a" || need === "b" ? `choice ${need.toUpperCase()}` : "correct"}" column.`);
+    }
+    if (table.length - 1 > IMPORT_LIMITS.maxRows) return fail3(0, `At most ${IMPORT_LIMITS.maxRows} questions per import.`);
+    const get = (r, f) => cols.has(f) ? String(r[cols.get(f)] ?? "").trim() : "";
+    const taken = new Set(existingIds);
+    const questions = [];
+    let auto = 0;
+    table.slice(1).forEach((r, i) => {
+      const row = i + 2;
+      const bad = (m) => problems.push({ row, message: m });
+      const prompt = get(r, "prompt");
+      if (!prompt) return bad("The question is empty.");
+      if (prompt.length > IMPORT_LIMITS.prompt) return bad(`The question is longer than ${IMPORT_LIMITS.prompt} characters.`);
+      const slots = ["a", "b", "c", "d"].map((f) => get(r, f));
+      const filled = slots.filter(Boolean);
+      if (filled.length < 2) return bad("Needs at least two answer choices.");
+      const gap = slots.findIndex((c) => !c);
+      if (gap >= 0 && slots.slice(gap).some(Boolean)) return bad("Fill the choices in order (A, then B, then C, then D) with no gaps.");
+      if (filled.some((c) => c.length > IMPORT_LIMITS.choice)) return bad(`A choice is longer than ${IMPORT_LIMITS.choice} characters.`);
+      if (new Set(filled.map((c) => c.toLowerCase())).size !== filled.length) return bad("Two choices are the same.");
+      const key = get(r, "correct");
+      let correct = -1;
+      if (/^[a-d]$/i.test(key)) correct = LETTERS.indexOf(key.toUpperCase());
+      else if (/^[1-4]$/.test(key)) correct = Number(key) - 1;
+      else correct = filled.findIndex((c) => c.toLowerCase() === key.toLowerCase());
+      if (!key || correct < 0 || correct >= filled.length) return bad('"correct" must be A, B, C or D and must point at a filled-in choice.');
+      const explanation = get(r, "explanation");
+      if (explanation.length > IMPORT_LIMITS.explanation) return bad(`The explanation is longer than ${IMPORT_LIMITS.explanation} characters.`);
+      let id = get(r, "id");
+      if (!id) {
+        do
+          auto += 1;
+        while (taken.has(`imp-${auto}`));
+        id = `imp-${auto}`;
+      }
+      if (id.length > 40) return bad("The id is longer than 40 characters.");
+      if (taken.has(id)) return bad(`The id "${id}" is already used.`);
+      taken.add(id);
+      questions.push({ id, prompt, choices: filled, correct, explanation });
+    });
+    if (problems.length) return { questions: [], problems };
+    return { questions, problems: [] };
+  }
+
+  // apps-script/src/sheets/bonusSheet.ts
+  var LETTERS2 = ["A", "B", "C", "D"];
   function readBonusSheet(b) {
     if (!b.hasSheet(SHEET.bonus)) throw new Error("The BonusBank sheet is missing.");
     const last = b.lastRow(SHEET.bonus);
@@ -1698,7 +1815,7 @@ var MB = (() => {
         id: String(r[0]).trim(),
         prompt: String(r[1] ?? "").trim(),
         choices,
-        correct: LETTERS.indexOf(String(r[6] ?? "").trim().toUpperCase()),
+        correct: LETTERS2.indexOf(String(r[6] ?? "").trim().toUpperCase()),
         explanation: String(r[7] ?? "").trim()
       };
     });
@@ -1721,6 +1838,53 @@ var MB = (() => {
       } catch (e) {
         this.log(`Bonus bank unavailable: ${e instanceof Error ? e.message : String(e)}`);
         return null;
+      }
+    }
+  };
+  var toRow = (q) => [q.id, q.prompt, q.choices[0] ?? "", q.choices[1] ?? "", q.choices[2] ?? "", q.choices[3] ?? "", LETTERS2[q.correct], q.explanation];
+  var BonusImporter = class {
+    constructor(backend, locker, invalidate) {
+      this.backend = backend;
+      this.locker = locker;
+      this.invalidate = invalidate;
+    }
+    existing() {
+      try {
+        return readBonusSheet(this.backend);
+      } catch {
+        return [];
+      }
+    }
+    run(text, mode, commit) {
+      const out = (r) => ({ ok: false, mode, valid: 0, problems: [], total: 0, imported: false, warnings: [], ...r });
+      const keep = mode === "append" ? this.existing() : [];
+      const parsed = parseBonusImport(text, keep.map((q) => q.id));
+      if (parsed.problems.length) return out({ problems: parsed.problems, total: keep.length });
+      const merged = [...keep, ...parsed.questions];
+      if (merged.length > IMPORT_LIMITS.maxBank) return out({ problems: [{ row: 0, message: `The bank can hold at most ${IMPORT_LIMITS.maxBank} questions.` }], total: keep.length });
+      try {
+        validateBonusBank({ questions: merged });
+      } catch (e) {
+        return out({ problems: [{ row: 0, message: e instanceof Error ? e.message : "The questions are not valid." }], total: keep.length });
+      }
+      const warnings = [];
+      if (mode === "replace") warnings.push("Replacing the bank changes which Bonus Questions each week shows, including weeks already in progress. Answers students already gave stay recorded.");
+      if (merged.length < 9) warnings.push("Fewer than 9 questions means Bonus Questions repeat every few weeks.");
+      if (!commit) return out({ ok: true, valid: parsed.questions.length, total: merged.length, warnings });
+      const release = this.locker.acquire(15e3);
+      try {
+        const base = mode === "append" ? this.existing() : [];
+        const again = parseBonusImport(text, base.map((q) => q.id));
+        if (again.problems.length) return out({ problems: again.problems, total: base.length });
+        const all = [...base, ...again.questions];
+        const rows = all.map(toRow);
+        const before = this.backend.lastRow(SHEET.bonus);
+        const blanks = Math.max(0, before - 1 - rows.length);
+        this.backend.writeRows(SHEET.bonus, 2, [...rows, ...Array.from({ length: blanks }, () => ["", "", "", "", "", "", "", ""])]);
+        this.invalidate();
+        return out({ ok: true, valid: again.questions.length, total: all.length, imported: true, warnings });
+      } finally {
+        release();
       }
     }
   };
@@ -2184,7 +2348,7 @@ var MB = (() => {
   var SetupError = class extends Error {
   };
   var CONSUMER = /* @__PURE__ */ new Set(["gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com"]);
-  var norm = (v) => String(v ?? "").trim();
+  var norm2 = (v) => String(v ?? "").trim();
   function ensureSheet(env, name, report, opts = {}) {
     const b = env.backend;
     const isNew = !b.hasSheet(name);
@@ -2212,8 +2376,8 @@ var MB = (() => {
     const settings = readSettings(b);
     const sheetId = b.spreadsheetId();
     const hasData = ["Roster", "Players", "Campaign"].some((n) => b.hasSheet(n) && b.lastRow(n) >= 2);
-    const priorOwner = norm(settings.get("ownerEmail")).toLowerCase();
-    const priorSheet = norm(settings.get("spreadsheetId"));
+    const priorOwner = norm2(settings.get("ownerEmail")).toLowerCase();
+    const priorSheet = norm2(settings.get("spreadsheetId"));
     let freshOwner = priorOwner === "";
     if (priorOwner && priorOwner !== runner) {
       if (priorSheet && priorSheet !== sheetId && !hasData) freshOwner = true;
@@ -2230,7 +2394,7 @@ var MB = (() => {
     ensureSheet(env, SHEET.bonus, report, { hidden: true, protect: "Math Boss Bonus Questions. Students must never see this sheet." });
     ensureSheet(env, SHEET.audit, report, {});
     if (b.hasSheet("Sheet1") && b.lastRow("Sheet1") === 0) b.deleteSheet("Sheet1");
-    let tz = norm(settings.get("timeZone"));
+    let tz = norm2(settings.get("timeZone"));
     if (!tz) tz = env.scriptTimeZone();
     if (!env.validateTimeZone(tz)) {
       throw new SetupError(`The time zone "${tz}" in the Settings sheet is not recognized. Use a name like America/Chicago or America/New_York, then run Setup again.`);
@@ -2258,19 +2422,19 @@ var MB = (() => {
     const forced = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
     upsertSettings(b, settings, defaults, forced, report);
     const after = readSettings(b);
-    report.owner = norm(after.get("ownerEmail"));
-    report.allowedDomains = norm(after.get("allowedDomains"));
+    report.owner = norm2(after.get("ownerEmail"));
+    report.allowedDomains = norm2(after.get("allowedDomains"));
     if (!report.allowedDomains) {
       report.warnings.push(
         CONSUMER.has(domain) ? `You are signed in with a personal account (${domain}). Google only shares a visitor's email with the web app inside a Google Workspace school domain, so students cannot sign in. Use your school Google account to own this spreadsheet.` : "No school domain is set (Settings > allowedDomains), so every student is refused until you set it."
       );
     }
     const t = b.lastRow(SHEET.teachers) >= 2 ? b.readRows(SHEET.teachers, 2, b.lastRow(SHEET.teachers) - 1, 3) : [];
-    const mine = t.find((r) => norm(r[0]).toLowerCase() === runner);
+    const mine = t.find((r) => norm2(r[0]).toLowerCase() === runner);
     if (!mine) {
       b.appendRows(SHEET.teachers, [[runner, "", "active"]]);
       report.created.push(`teacher ${runner}`);
-    } else if (norm(mine[2]).toLowerCase() !== "active") report.warnings.push(`${runner} is on the Teachers sheet but not marked active, so you cannot open the teacher page.`);
+    } else if (norm2(mine[2]).toLowerCase() !== "active") report.warnings.push(`${runner} is on the Teachers sheet but not marked active, so you cannot open the teacher page.`);
     if (b.lastRow(SHEET.secrets) < 2) {
       b.appendRows(SHEET.secrets, [["questionSalt", env.uuid().replace(/-/g, "")]]);
       report.created.push("question secret");
@@ -2292,7 +2456,7 @@ var MB = (() => {
   function readSettings(b) {
     const last = b.lastRow(SHEET.settings);
     const m = /* @__PURE__ */ new Map();
-    for (const r of last >= 2 ? b.readRows(SHEET.settings, 2, last - 1, 2) : []) if (norm(r[0])) m.set(norm(r[0]), r[1]);
+    for (const r of last >= 2 ? b.readRows(SHEET.settings, 2, last - 1, 2) : []) if (norm2(r[0])) m.set(norm2(r[0]), r[1]);
     return m;
   }
   function upsertSettings(b, have, defaults, forced, report) {
@@ -2300,11 +2464,11 @@ var MB = (() => {
     const rows = last >= 2 ? b.readRows(SHEET.settings, 2, last - 1, 2) : [];
     const add = [];
     for (const k of SETTING_KEYS) {
-      const at = rows.findIndex((r) => norm(r[0]) === k);
+      const at = rows.findIndex((r) => norm2(r[0]) === k);
       const force = forced[k];
       if (at >= 0) {
         if (force !== void 0) b.writeRows(SHEET.settings, at + 2, [[k, safeCell(force)]]);
-        else if (norm(rows[at][1]) === "" && k !== "allowedDomains") b.writeRows(SHEET.settings, at + 2, [[k, safeCell(defaults[k])]]);
+        else if (norm2(rows[at][1]) === "" && k !== "allowedDomains") b.writeRows(SHEET.settings, at + 2, [[k, safeCell(defaults[k])]]);
       } else {
         add.push([k, safeCell(force ?? defaults[k])]);
       }
@@ -2355,7 +2519,7 @@ var MB = (() => {
     guard("Class time zone", () => {
       const last = env.backend.lastRow(SHEET.settings);
       const rows = last >= 2 ? env.backend.readRows(SHEET.settings, 2, last - 1, 2) : [];
-      const tz = norm(rows.find((r) => norm(r[0]) === "timeZone")?.[1]);
+      const tz = norm2(rows.find((r) => norm2(r[0]) === "timeZone")?.[1]);
       if (!tz || !env.validateTimeZone(tz)) throw new Error(`"${tz}" is not a valid time zone`);
       return tz;
     });
@@ -2539,7 +2703,8 @@ var MB = (() => {
   function build() {
     setZoneBackend(gasZone);
     const backend = new GasBackend(openSpreadsheet());
-    const store = new SheetsDocStore(backend, new GasLocker(), new GasCache());
+    const locker = new GasLocker();
+    const store = new SheetsDocStore(backend, locker, new GasCache());
     const log2 = (m) => console.error(m);
     const service = new GameService({
       store,
@@ -2551,6 +2716,7 @@ var MB = (() => {
       store,
       service,
       identity: { activeEmail, effectiveEmail },
+      bonusImport: new BonusImporter(backend, locker, () => store.invalidateAll()),
       now: () => Date.now(),
       log: log2,
       audit: (who, action, detail) => {

@@ -51,7 +51,19 @@ export interface ClassroomPatch {
   settings?: Partial<ClassroomSettings>;
 }
 
+export interface BonusImportResult {
+  ok: boolean;
+  mode: 'append' | 'replace';
+  valid: number;
+  problems: { row: number; message: string }[];
+  total: number;
+  imported: boolean;
+  warnings: string[];
+}
+
 export interface TeacherService {
+  /** commit=false only checks the text and reports every problem; commit=true imports it (all or nothing). */
+  importBonus(text: string, mode: 'append' | 'replace', commit: boolean): Promise<BonusImportResult>;
   listRoster(): Promise<RosterEntry[]>;
   addStudents(students: { email: string; nickname?: string }[]): Promise<{ email: string; result: AddResult }[]>;
   setStudentStatus(email: string, status: MemberStatus): Promise<void>;

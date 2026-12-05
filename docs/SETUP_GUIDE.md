@@ -21,8 +21,8 @@ You need a school Google Workspace account. Personal Gmail is not supported (the
 ## C. Updating
 After pasting new code: **Deploy > Manage deployments > edit > New version > Deploy**. The URL stays the same.
 
-## D. Replacing the sample bonus questions
-The hidden **BonusBank** sheet is seeded from the public sample bank. Unhide it (View > Hidden sheets) and replace the rows; keep it private from students (never share the Sheet with them).
+## D. Importing your own Bonus Questions
+The hidden **BonusBank** sheet starts with PUBLIC sample questions. Replace them: open the web app as the teacher, choose **Import questions**, download the template, fill it in (question, choices A to D, correct letter, explanation), paste it or choose the file, click **Check**, then **Import** (pick *Replace* to swap out the samples). Nothing is imported unless every row is valid, and problems are listed by row number. You can also edit the hidden BonusBank sheet by hand (View > Hidden sheets). Never share the spreadsheet with students.
 
 ## Troubleshooting
 - "Not set up": run Math Boss > Set up.

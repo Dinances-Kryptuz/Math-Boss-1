@@ -40,6 +40,7 @@ export function createSchoolCloud(t: Transport): SchoolCloud {
     teacher: {
       listRoster: async () => (await strict('roster', {})).students as never,
       addStudents: async (students) => (await strict('addStudents', { students })).results as { email: string; result: AddResult }[],
+      importBonus: async (text, mode, commit) => (await strict('importBonus', { text, mode, commit })).result as never,
       setStudentStatus: async (email, status) => void (await strict('setStudentStatus', { email, status })),
       updateClassroom: async (patch) => {
         const r = await strict('updateClassroom', patch);
