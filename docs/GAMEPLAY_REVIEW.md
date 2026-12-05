@@ -1,5 +1,7 @@
 # Gameplay review: recommended changes
 
+> **Status:** sections 1 (instant boss rotation) and the one-attempt answer flow are implemented on `school-edition`. The rest is still a recommendation. Simulated balance (not playtested): `trainingHours = 0`, boss attack 85/hour for a 25-student class, no per-stage attack growth.
+
 Findings from reading the code (`src/game/*`, `apps-script/src/core/service.ts`). Nothing here is implemented. Items are ordered by value. "Verified" means I read the code; "Estimate" means I reasoned without playtesting.
 
 ## 1. Boss rotation (immediate respawn)

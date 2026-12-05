@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HOUR } from '../../../src/game/constants';
+import { HOUR, resetTuning, setTuning } from '../../../src/game/constants';
 import { castleMax, personalDps } from '../../../src/game/campaign';
 import { projectCost } from '../../../src/game/projects';
 import { upgradeCost } from '../../../src/game/upgrades';
@@ -26,7 +26,7 @@ describe('1. shared boss', () => {
     assert.deepEqual(a.campaign.boss, b.campaign.boss);
     assert.equal(a.campaign.castleHp, b.campaign.castleHp);
     assert.equal(a.campaign.weekIndex, b.campaign.weekIndex);
-    assert.equal(a.campaign.boss!.attackPerHour, 9.6); // 120 x 2/25
+    assert.equal(a.campaign.boss!.attackPerHour, 6.8); // 85 x 2/25
     assert.equal(a.me!.nickname, 'Kid u1');
     assert.equal(b.me!.nickname, 'Kid u2');
   });
@@ -75,27 +75,56 @@ describe('3/4. Daily Review rewards', () => {
     assert.equal(r.campaign().stats.questions, 1);
   });
 
-  it('pays 10 / 5 / 2 by attempt, returns hints, and a wrong answer pays nothing', async () => {
+  it('one attempt: a correct answer pays 10; a wrong answer pays nothing, reveals the steps, and retires the question', async () => {
     const r = setup({ students: 1 });
     const w1 = await r.answer('u1', false);
     const wrong = await r.svc.submitDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid(), index: w1.index, answer: w1.answer });
-    assert.ok(wrong.ok && wrong.correct === false && wrong.hint.length > 0 && wrong.wrongCount === 1);
+    assert.ok(wrong.ok && wrong.correct === false);
+    if (!(wrong.ok && wrong.correct === false)) return;
+    assert.ok(wrong.steps.length > 0 && wrong.prompt.length > 0);
+    assert.equal(typeof wrong.answer, 'number');
     assert.equal(r.player('u1').coins, 0);
+    assert.equal(r.player('u1').week!.questions, 0, 'a miss does not use up the daily quota');
+    assert.equal(r.player('u1').week!.missed, 1);
+
+    // the missed question cannot be answered again for credit: it is gone and the next one has a new number
+    const next = await r.svc.getDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid() });
+    assert.ok(next.ok && next.question && next.index === w1.index + 1);
+    const replay = await r.svc.submitDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid(), index: w1.index, answer: String(wrong.answer) });
+    assert.ok(!replay.ok && replay.code === 'stale');
+    assert.equal(r.player('u1').coins, 0);
+
     const ok = await r.correct('u1');
-    assert.ok(ok.ok && ok.correct && ok.coins === 5 && ok.attempts === 2);
+    assert.ok(ok.ok && ok.correct && ok.coins === 10 && ok.retest === true);
+    assert.equal(r.player('u1').coins, 10);
+    assert.equal(r.player('u1').week!.questions, 1);
+  });
 
-    // third or later: 2 coins. Next question: wrong, wrong, correct.
+  it('after a miss the same skill comes back as a fresh variant until it is answered correctly', async () => {
+    const r = setup({ students: 1 });
+    const first = await r.svc.getDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid() });
+    assert.ok(first.ok && first.question);
+    const skill = first.ok && first.question ? first.question.skill : '';
+    const w = await r.answer('u1', false);
+    await r.svc.submitDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid(), index: w.index, answer: w.answer });
     for (let i = 0; i < 2; i++) {
-      const w = await r.answer('u1', false);
-      await r.svc.submitDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid(), index: w.index, answer: w.answer });
+      const q = await r.svc.getDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid() });
+      assert.ok(q.ok && q.question && q.question.skill === skill);
+      const miss = await r.answer('u1', false);
+      await r.svc.submitDaily(r.as('u1'), { classroomId: 'c1', requestId: r.rid(), index: miss.index, answer: miss.answer });
     }
-    const third = await r.correct('u1');
-    assert.ok(third.ok && third.correct && third.coins === 2 && third.attempts === 3);
-    assert.equal(r.player('u1').coins, 7);
+    const done = await r.correct('u1');
+    assert.ok(done.ok && done.correct && done.retest);
+    assert.equal(r.player('u1').week!.retest, null);
+  });
 
-    // a first-attempt answer on the following question pays 10
-    const fresh = await r.correct('u1');
-    assert.ok(fresh.ok && fresh.correct && fresh.coins === 10);
+  it('a retried wrong answer (same requestId) is not counted twice', async () => {
+    const r = setup({ students: 1 });
+    const w = await r.answer('u1', false);
+    const req = { classroomId: 'c1', requestId: r.rid(), index: w.index, answer: w.answer };
+    await r.svc.submitDaily(r.as('u1'), req);
+    await r.svc.submitDaily(r.as('u1'), req);
+    assert.equal(r.player('u1').week!.missed, 1);
   });
 
   it('daily questions never expose the answer, hints or the secret seed', async () => {
@@ -430,7 +459,7 @@ describe('11. castle breach, repair and recovery', () => {
     const r = await weakClass();
     const cap = castleMax(r.campaign());
     assert.equal(cap, 400);
-    r.hours(100);
+    r.hours(150);
     await r.svc.sync(r.as('u1'), { classroomId: 'c1' });
     assert.equal(r.campaign().phase, 'breach');
     assert.ok(r.campaign().stats.breaches >= 1);
@@ -482,12 +511,33 @@ describe('11. castle breach, repair and recovery', () => {
     r.hours(10);
     await r.svc.sync(r.as('u1'), { classroomId: 'c1' });
     const lost = hp0 - r.campaign().castleHp;
-    assert.ok(lost > 0 && lost <= 10 * 4.8 * 0.75 + 1e-6);
+    assert.ok(lost > 0 && lost <= 10 * 3 + 1e-6);
   });
 });
 
-describe('12. boss defeat and 24h preparation', () => {
-  it('defeating the boss starts 24h of training, then Boss 2 appears', async () => {
+describe('12. boss rotation', () => {
+  it('defeating the boss brings Boss 2 immediately, with no pause', async () => {
+    const r = setup({ students: 3 });
+    await r.correct('u1');
+    r.patchCampaign((c) => {
+      c.boss!.hp = 50;
+      c.boss!.maxHp = 50;
+    });
+    r.hours(1);
+    await r.svc.sync(r.as('u2'), { classroomId: 'c1' });
+    const c = r.campaign();
+    assert.equal(c.phase, 'combat');
+    assert.equal(c.bossesDefeated, 1);
+    assert.equal(c.boss!.number, 2);
+    assert.equal(c.trainingEndsAt, null);
+    assert.equal(c.boss!.attackPerHour, 10.2); // 85 x 3/25
+  });
+});
+
+describe('12b. boss defeat with an optional 24h pause', () => {
+  it('defeating the boss starts 24h of training, then Boss 2 appears', async (t) => {
+    setTuning({ trainingHours: 24 });
+    t.after(() => resetTuning());
     const r = setup({ students: 3 });
     await r.correct('u1');
     r.patchCampaign((c) => {
@@ -508,10 +558,12 @@ describe('12. boss defeat and 24h preparation', () => {
     assert.equal(r.campaign().phase, 'combat');
     assert.equal(r.campaign().boss!.number, 2);
     assert.ok(r.campaign().boss!.maxHp > c1.boss!.maxHp * 1.4, 'Boss 2 scales up by 1.5x');
-    assert.equal(r.campaign().boss!.attackPerHour, 17.28); // 120 x 3/25 x 1.2
+    assert.equal(r.campaign().boss!.attackPerHour, 10.2); // 85 x 3/25
   });
 
-  it('during preparation the castle takes no damage and the boss cannot be hurt', async () => {
+  it('during preparation the castle takes no damage and the boss cannot be hurt', async (t) => {
+    setTuning({ trainingHours: 24 });
+    t.after(() => resetTuning());
     const r = setup({ students: 3 });
     await r.correct('u1');
     r.patchCampaign((c) => {

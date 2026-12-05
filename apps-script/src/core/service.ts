@@ -24,7 +24,7 @@ import {
   type SettleContext,
 } from '../../../src/game/campaign';
 import { coinsForAttempts } from '../../../src/game/actions';
-import { generateDailyQuestion, hintFor, parseAnswer, ALL_SKILLS } from '../../../src/game/questions';
+import { generateDailyQuestion, parseAnswer, ALL_SKILLS } from '../../../src/game/questions';
 import { bonusForWeek, type BonusBankSource } from './bonusBank';
 import { defaultSettings } from '../../../src/game/sample';
 import { isMaxed, upgradeCost } from '../../../src/game/upgrades';
@@ -70,6 +70,8 @@ export const LIMITS = {
   /** A read-style request settles combat only if at least this much time has passed (cuts writes; mutations always settle). */
   minSettleMs: 5_000,
   maxDonation: 1_000_000,
+  /** Wrong answers a student can log per week (each one is a write), so a bored student cannot cycle questions forever. */
+  maxMissesPerWeek: 300,
   /** Upper bound on roster reads inside one transaction (a class is 10 to 40 students). */
   maxRoster: 200,
 };
@@ -186,7 +188,7 @@ export class GameService {
     const r = exactKeys(req, ['classroomId', 'requestId']);
     return this.run(caller, r.classroomId as string, 'getDaily', { mutating: false, settle: 'lazy' }, (p) => {
       const { question, index } = this.currentQuestion(p);
-      return { ok: true, question: question ? publicQuestion(question, p.campaign.weekIndex, index) : null, index, wrongCount: p.player!.week!.currentWrong };
+      return { ok: true, question: question ? publicQuestion(question, p.campaign.weekIndex, index) : null, index };
     }) as Promise<DailyReply>;
   }
 
@@ -203,21 +205,26 @@ export class GameService {
       const value = parseAnswer(r.answer as string);
       if (value === null) return fail('not-a-number', 'Please enter a number.');
       if (value !== question.answer) {
-        week.currentWrong += 1;
-        return { ok: true, correct: false, hint: hintFor(question, week.currentWrong) ?? '', wrongCount: week.currentWrong };
+        // One attempt only: no retry, no coins. The worked steps are revealed now (never before), the question is retired
+        // (it cannot be answered again for credit), and a fresh variant of the same skill comes next.
+        if ((week.missed ?? 0) >= LIMITS.maxMissesPerWeek) return fail('too-many-misses', 'You have used all of this week\'s practice misses. Ask your teacher for help.');
+        week.missed = (week.missed ?? 0) + 1;
+        week.retest = question.skill;
+        return { ok: true, correct: false, prompt: question.prompt, answer: question.answer, steps: `${question.hints[0]} ${question.hints[1]}`.trim() };
       }
-      const attempts = week.currentWrong + 1;
-      const coins = coinsForAttempts(attempts);
+      const coins = coinsForAttempts(1);
+      const wasRetest = week.retest === question.skill;
       player.coins += coins;
       player.lifetimeCoins += coins;
       player.lifetimeQuestions = (player.lifetimeQuestions ?? 0) + 1;
       week.questions += 1;
-      if (attempts === 1) week.firstTry += 1;
+      week.firstTry += 1;
       week.currentWrong = 0;
+      week.retest = null;
       p.campaign.stats.questions += 1;
       if (!week.activated) this.activate(p); // weekly activation: one correct Daily Review answer
       questionRepair(p.campaign, p.now);
-      return { ok: true, correct: true, coins, attempts };
+      return { ok: true, correct: true, coins, retest: wasRetest };
     }) as Promise<SubmitDailyReply>;
   }
 
@@ -604,8 +611,9 @@ export class GameService {
 
   private currentQuestion(p: Prep) {
     const week = p.player!.week!;
-    const index = week.questions;
-    if (this.dailyUnlocked(p) - index <= 0) return { question: null, index };
+    // Questions are numbered by everything served (correct + missed), so a missed question is never re-served, but only correct answers use up the daily quota.
+    const index = week.questions + (week.missed ?? 0);
+    if (this.dailyUnlocked(p) - week.questions <= 0) return { question: null, index };
     return {
       index,
       // The per-classroom secret salt makes the question stream unguessable even though the generator code is public.
@@ -615,6 +623,7 @@ export class GameService {
         index,
         preset: p.settings.difficultyPreset,
         skills: p.settings.skills,
+        forceSkill: week.retest ?? undefined,
       }),
     };
   }

@@ -216,10 +216,13 @@ export function generateDailyQuestion(opts: {
   index: number;
   preset: DifficultyPreset;
   skills: SkillKey[];
+  /** Serve this skill instead of a random one (a fresh variant after a miss). The random stream is unchanged. */
+  forceSkill?: SkillKey;
 }): Question {
   const rng = rngFor('daily', opts.studentId, opts.weekIndex, opts.index);
   const skills = opts.skills.length ? opts.skills : ALL_SKILLS;
-  const skill = pick(rng, skills);
+  const picked = pick(rng, skills);
+  const skill = opts.forceSkill ?? picked;
   const difficulty = pickDifficulty(rng, opts.preset);
   const core = TEMPLATES[skill](rng, difficulty);
   let example = TEMPLATES[skill](rng, difficulty);

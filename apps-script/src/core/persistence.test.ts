@@ -20,7 +20,7 @@ describe('read/write economy of the shared campaign document', () => {
     const b = await r.svc.submitBonus(r.as('u2'), { classroomId: 'c1', requestId: r.rid(), index: 0, choice: 0 });
     assert.ok(b.ok);
     assert.equal(JSON.stringify(r.stored()), stored, 'the campaign document was not written');
-    assert.equal(r.player('u2').week!.currentWrong, 1, "the student's own record still saved the wrong attempt");
+    assert.equal(r.player('u2').week!.missed, 1, "the student's own record still saved the wrong attempt");
   });
 
   it('a state change (activation, upgrade by an active student, donation) does write it, with the settled time', async () => {

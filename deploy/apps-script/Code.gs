@@ -115,11 +115,12 @@ var MB = (() => {
   var TRAINING_DURATION = 24 * HOUR;
   var DEFAULT_TUNING = Object.freeze({
     castleHpPerStudent: 400,
-    bossAttackPerHourRef: 120,
-    bossAttackGrowth: 1.2,
+    bossAttackPerHourRef: 85,
+    bossAttackGrowth: 1,
     bossHpGrowth: 1.5,
     bossTargetHours: 30,
     noSpawnWindowHours: 30,
+    trainingHours: 0,
     breachRecoveryFraction: 0.25,
     autoReconstructionPerHour: 5e-3,
     // placeholder: the design leaves emergency repair rates to balance testing
@@ -422,9 +423,9 @@ var MB = (() => {
         boss.hp = 0;
         c.bossesDefeated += 1;
         c.phase = "training";
-        c.trainingEndsAt = ev.time + TRAINING_DURATION;
-        c.nextAttackAt = null;
-        note(c, ev.time, `Boss ${boss.number} (${boss.name}) defeated! The class trains for 24 hours.`);
+        c.trainingEndsAt = ev.time + TUNING.trainingHours * HOUR;
+        if (TUNING.trainingHours > 0) c.nextAttackAt = null;
+        note(c, ev.time, TUNING.trainingHours > 0 ? `Boss ${boss.number} (${boss.name}) defeated! The class trains for ${TUNING.trainingHours} hours.` : `Boss ${boss.number} (${boss.name}) defeated!`);
         break;
       }
       case "boss_attack": {
@@ -444,7 +445,7 @@ var MB = (() => {
         if (c.weekEnd - ev.time > TUNING.noSpawnWindowHours * HOUR) {
           c.boss = spawnBoss(bossInputs(c, ctx, rosterFor(), ev.time), c.bossesDefeated + 1);
           c.phase = "combat";
-          c.nextAttackAt = c.activatedCount > 0 ? ev.time + BOSS_ATTACK_INTERVAL : null;
+          c.nextAttackAt = c.nextAttackAt ?? (c.activatedCount > 0 ? ev.time + BOSS_ATTACK_INTERVAL : null);
           note(c, ev.time, `Boss ${c.boss.number} (${c.boss.name}) has appeared!`);
         } else {
           c.phase = "idle";
@@ -745,7 +746,8 @@ var MB = (() => {
   function generateDailyQuestion(opts) {
     const rng = rngFor("daily", opts.studentId, opts.weekIndex, opts.index);
     const skills = opts.skills.length ? opts.skills : ALL_SKILLS;
-    const skill = pick(rng, skills);
+    const picked = pick(rng, skills);
+    const skill = opts.forceSkill ?? picked;
     const difficulty = pickDifficulty(rng, opts.preset);
     const core = TEMPLATES[skill](rng, difficulty);
     let example = TEMPLATES[skill](rng, difficulty);
@@ -767,10 +769,6 @@ var MB = (() => {
     const t = raw.trim().replace(/[,\s]/g, "");
     if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
     return Number(t);
-  }
-  function hintFor(q, wrongCount) {
-    if (wrongCount <= 0) return null;
-    return q.hints[Math.min(wrongCount, 3) - 1];
   }
   var DEMO_BONUS_BANK = [
     {
@@ -898,6 +896,8 @@ var MB = (() => {
     /** A read-style request settles combat only if at least this much time has passed (cuts writes; mutations always settle). */
     minSettleMs: 5e3,
     maxDonation: 1e6,
+    /** Wrong answers a student can log per week (each one is a write), so a bored student cannot cycle questions forever. */
+    maxMissesPerWeek: 300,
     /** Upper bound on roster reads inside one transaction (a class is 10 to 40 students). */
     maxRoster: 200
   };
@@ -965,7 +965,7 @@ var MB = (() => {
       const r = exactKeys(req, ["classroomId", "requestId"]);
       return this.run(caller, r.classroomId, "getDaily", { mutating: false, settle: "lazy" }, (p) => {
         const { question, index } = this.currentQuestion(p);
-        return { ok: true, question: question ? publicQuestion(question, p.campaign.weekIndex, index) : null, index, wrongCount: p.player.week.currentWrong };
+        return { ok: true, question: question ? publicQuestion(question, p.campaign.weekIndex, index) : null, index };
       });
     }
     submitDaily(caller, req) {
@@ -981,21 +981,24 @@ var MB = (() => {
         const value = parseAnswer(r.answer);
         if (value === null) return fail("not-a-number", "Please enter a number.");
         if (value !== question.answer) {
-          week.currentWrong += 1;
-          return { ok: true, correct: false, hint: hintFor(question, week.currentWrong) ?? "", wrongCount: week.currentWrong };
+          if ((week.missed ?? 0) >= LIMITS.maxMissesPerWeek) return fail("too-many-misses", "You have used all of this week's practice misses. Ask your teacher for help.");
+          week.missed = (week.missed ?? 0) + 1;
+          week.retest = question.skill;
+          return { ok: true, correct: false, prompt: question.prompt, answer: question.answer, steps: `${question.hints[0]} ${question.hints[1]}`.trim() };
         }
-        const attempts = week.currentWrong + 1;
-        const coins = coinsForAttempts(attempts);
+        const coins = coinsForAttempts(1);
+        const wasRetest = week.retest === question.skill;
         player.coins += coins;
         player.lifetimeCoins += coins;
         player.lifetimeQuestions = (player.lifetimeQuestions ?? 0) + 1;
         week.questions += 1;
-        if (attempts === 1) week.firstTry += 1;
+        week.firstTry += 1;
         week.currentWrong = 0;
+        week.retest = null;
         p.campaign.stats.questions += 1;
         if (!week.activated) this.activate(p);
         questionRepair(p.campaign, p.now);
-        return { ok: true, correct: true, coins, attempts };
+        return { ok: true, correct: true, coins, retest: wasRetest };
       });
     }
     getBonus(caller, req) {
@@ -1359,8 +1362,8 @@ var MB = (() => {
     }
     currentQuestion(p) {
       const week = p.player.week;
-      const index = week.questions;
-      if (this.dailyUnlocked(p) - index <= 0) return { question: null, index };
+      const index = week.questions + (week.missed ?? 0);
+      if (this.dailyUnlocked(p) - week.questions <= 0) return { question: null, index };
       return {
         index,
         // The per-classroom secret salt makes the question stream unguessable even though the generator code is public.
@@ -1369,7 +1372,8 @@ var MB = (() => {
           weekIndex: p.campaign.weekIndex,
           index,
           preset: p.settings.difficultyPreset,
-          skills: p.settings.skills
+          skills: p.settings.skills,
+          forceSkill: week.retest ?? void 0
         })
       };
     }

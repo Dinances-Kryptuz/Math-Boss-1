@@ -104,7 +104,7 @@ function Daily({ cloud, classroom, mp }: { cloud: SchoolCloud; classroom: Classr
   const { busy, error, run } = useCall();
   const [q, setQ] = useState<{ question: PublicQuestion | null; index: number } | null>(null);
   const [input, setInput] = useState('');
-  const [hint, setHint] = useState('');
+  const [steps, setSteps] = useState<{ prompt: string; answer: number; text: string } | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const me = mp.me as PlayerView;
   const zeroWeek = classroom.settings.dailyQuestions.every((n) => n === 0);
@@ -132,12 +132,13 @@ function Daily({ cloud, classroom, mp }: { cloud: SchoolCloud; classroom: Classr
     mp.apply(r);
     setInput('');
     if (r.correct) {
-      setHint('');
-      setFeedback({ kind: 'good', text: `Correct${r.attempts === 1 ? ' on your first try' : ` after ${r.attempts} tries`}! +${r.coins} coins.` });
+      setSteps(null);
+      setFeedback({ kind: 'good', text: `Correct! +${r.coins} coins.${r.retest ? ' You got the one you missed.' : ''}` });
       void load();
     } else {
-      setHint(r.hint);
-      setFeedback({ kind: 'bad', text: 'Not quite. Try again with the hint.' });
+      setSteps({ prompt: r.prompt, answer: r.answer, text: r.steps });
+      setFeedback({ kind: 'bad', text: `Not this time. The answer was ${r.answer}.` });
+      void load(); // a fresh question of the same kind follows
     }
   };
 
@@ -169,7 +170,7 @@ function Daily({ cloud, classroom, mp }: { cloud: SchoolCloud; classroom: Classr
         onInput={setInput}
         busy={busy}
         onSubmit={(raw) => void submit(raw)}
-        hint={hint || undefined}
+        hint={steps ? `You missed: ${steps.prompt} ${steps.text} The answer is ${steps.answer}. Here is a new one like it.` : undefined}
         feedback={feedback}
         error={error}
         inputRef={focusNoScroll}

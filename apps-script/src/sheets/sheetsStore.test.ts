@@ -98,7 +98,7 @@ describe('Sheets store: reads do not take the write lock or write to the sheet',
     const r = await play(k, 'kid1@school.test', false);
     assert.ok(r.ok && r.correct === false);
     assert.equal(JSON.stringify(k.sheet.dump(SHEET.campaign)), campaignBefore);
-    assert.equal(playerDoc(k, 'kid1@school.test').week.currentWrong, 1);
+    assert.equal(playerDoc(k, 'kid1@school.test').week.missed, 1);
   });
 });
 

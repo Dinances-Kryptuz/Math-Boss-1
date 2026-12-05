@@ -14,7 +14,7 @@ export function DailyProgress({ done, unlocked, remaining, active, zeroWeek }: {
       <div className="daily-top">
         <StatusPill tone={active ? 'good' : 'warn'}>{active ? 'In the battle' : 'Not in the battle yet'}</StatusPill>
         <span className="daily-rewards" title="Coins for a correct answer">
-          <CoinIcon size={16} /> 1st try <b>10</b> · 2nd <b>5</b> · later <b>2</b>
+          <CoinIcon size={16} /> Correct <b>10</b> coins · one try per question
         </span>
       </div>
       {!zeroWeek && (
@@ -205,7 +205,7 @@ export function DailyCard(p: DailyCardProps) {
       {p.hint && <p className="hint"><strong>Hint:</strong> {p.hint}</p>}
       {p.feedback && <p className={`feedback ${p.feedback.kind}`} role="status">{p.feedback.text}</p>}
       {p.error && <p className="error" role="alert">{p.error}</p>}
-      <p className="daily-note">Answer correctly to move on to the next question.</p>
+      <p className="daily-note">You get one try. If you miss, you will see the steps and get a new question like it.</p>
     </div>
   );
 }

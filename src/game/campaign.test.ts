@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HOUR } from './constants';
+import { HOUR, resetTuning, setTuning } from './constants';
 import { advance } from './engine';
 import { activate } from './core';
 import { castleMax, classDpsOf, beginWeek, newCampaign, settleCampaign, changeStudentDps, personalDps, type CampaignState, type RosterEntry, type SettleContext } from './campaign';
@@ -28,7 +28,7 @@ describe('campaign settlement', () => {
     const { c } = start(25);
     assert.equal(c.weekIndex, 1);
     assert.equal(castleMax(c), 10_000);
-    assert.equal(c.boss!.attackPerHour, 120);
+    assert.equal(c.boss!.attackPerHour, 85);
     assert.equal(c.phase, 'combat');
     assert.equal(c.nextAttackAt, null);
   });
@@ -73,7 +73,25 @@ describe('campaign settlement', () => {
     assert.equal(JSON.stringify(c), snap);
   });
 
-  it('boss defeat starts a 24h preparation, then the next boss appears', () => {
+  it('boss defeat with no pause: the next boss appears the moment one is destroyed, and the attack clock keeps running', () => {
+    const { c, r } = start(25);
+    activateAll(c, r, MON);
+    c.boss!.hp = c.boss!.maxHp = 200_000;
+    const attackAt = c.nextAttackAt;
+    const killAt = MON + Math.ceil((c.boss!.hp / classDpsOf(c)) * 1000);
+    settleCampaign(c, killAt + 1000, ctx(), { roster: r });
+    assert.equal(c.phase, 'combat');
+    assert.equal(c.bossesDefeated, 1);
+    assert.equal(c.boss!.number, 2);
+    assert.equal(c.boss!.hp > 0, true);
+    assert.equal(c.trainingEndsAt, null);
+    assert.equal(c.nextAttackAt! > killAt, true);
+    assert.equal((c.nextAttackAt! - attackAt!) % HOUR, 0); // still on the original hourly rhythm, not reset by the respawn
+  });
+
+  it('boss defeat with a 24h pause starts a preparation, then the next boss appears', (t) => {
+    setTuning({ trainingHours: 24 });
+    t.after(() => resetTuning());
     const { c, r } = start(25);
     activateAll(c, r, MON);
     c.boss!.hp = c.boss!.maxHp = 200_000; // weak boss so the class can win inside the castle's survival window
@@ -103,14 +121,15 @@ describe('campaign settlement', () => {
     const { c, r } = start(25);
     activateAll(c, r, MON, 1); // a single weak student cannot kill the boss; castle falls
     c.boss!.maxHp = c.boss!.hp = 1e12;
-    settleCampaign(c, MON + 85 * HOUR, ctx(), { roster: r });
+    c.castleHp = 1000; // falls after about 12 hours at 85/hour
+    settleCampaign(c, MON + 20 * HOUR, ctx(), { roster: r });
     assert.equal(c.phase, 'breach');
     assert.equal(c.stats.breaches, 1);
     const hpAtBreach = c.castleHp;
     assert.equal(c.nextAttackAt, null);
-    settleCampaign(c, MON + 120 * HOUR, ctx(), { roster: r });
+    settleCampaign(c, MON + 40 * HOUR, ctx(), { roster: r });
     assert.ok(c.castleHp > hpAtBreach || (c.phase as string) === 'combat');
-    settleCampaign(c, MON + 134.5 * HOUR, ctx(), { roster: r });
+    settleCampaign(c, MON + 62.5 * HOUR, ctx(), { roster: r });
     assert.equal(c.phase, 'combat');
     assert.ok(c.castleHp >= 0.25 * castleMax(c) - 1);
   });

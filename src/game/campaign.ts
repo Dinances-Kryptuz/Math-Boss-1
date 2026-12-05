@@ -9,7 +9,7 @@
 // A student's own damage is recoverable lazily: dps_i x (acc_now - acc_at_last_change). Nothing is written per hit.
 //
 // Pure TypeScript: no Firebase, no clock. The caller passes the authoritative server time.
-import { BOSS_ATTACK_INTERVAL, HOUR, PROJECT_DEFS, PROJECT_KEYS, TRAINING_DURATION, TUNING } from './constants';
+import { BOSS_ATTACK_INTERVAL, HOUR, PROJECT_DEFS, PROJECT_KEYS, TUNING } from './constants';
 import { spawnBoss, type BossInputs } from './boss';
 import { freshProjects, projectCost } from './projects';
 import { dps } from './upgrades';
@@ -268,9 +268,10 @@ function handle(c: CampaignState, ev: Ev, ctx: SettleContext, rosterFor: () => R
       boss.hp = 0;
       c.bossesDefeated += 1;
       c.phase = 'training';
-      c.trainingEndsAt = ev.time + TRAINING_DURATION;
-      c.nextAttackAt = null;
-      note(c, ev.time, `Boss ${boss.number} (${boss.name}) defeated! The class trains for 24 hours.`);
+      c.trainingEndsAt = ev.time + TUNING.trainingHours * HOUR;
+      // With no pause the hourly attack clock keeps running into the next boss; with a pause attacks stop.
+      if (TUNING.trainingHours > 0) c.nextAttackAt = null;
+      note(c, ev.time, TUNING.trainingHours > 0 ? `Boss ${boss.number} (${boss.name}) defeated! The class trains for ${TUNING.trainingHours} hours.` : `Boss ${boss.number} (${boss.name}) defeated!`);
       break;
     }
     case 'boss_attack': {
@@ -290,7 +291,7 @@ function handle(c: CampaignState, ev: Ev, ctx: SettleContext, rosterFor: () => R
       if (c.weekEnd - ev.time > TUNING.noSpawnWindowHours * HOUR) {
         c.boss = spawnBoss(bossInputs(c, ctx, rosterFor(), ev.time), c.bossesDefeated + 1);
         c.phase = 'combat';
-        c.nextAttackAt = c.activatedCount > 0 ? ev.time + BOSS_ATTACK_INTERVAL : null;
+        c.nextAttackAt = c.nextAttackAt ?? (c.activatedCount > 0 ? ev.time + BOSS_ATTACK_INTERVAL : null);
         note(c, ev.time, `Boss ${c.boss.number} (${c.boss.name}) has appeared!`);
       } else {
         c.phase = 'idle';

@@ -192,29 +192,26 @@ The difficulty level does not change the number of coins awarded.
 
 # 4. Daily Question Attempts and Rewards
 
-Students must correctly answer a Daily Review question before moving to the next question.
+> **School edition change (replaces the original multi-attempt rules):** each Daily Review question gets **one attempt**.
+
+A student answers each question once.
 
 ## 4.1 Rewards
 
 | Result | Coins |
 |---|---:|
-| First attempt correct | 10 |
-| Second attempt correct | 5 |
-| Third or later attempt correct | 2 |
+| Correct | 10 |
+| Incorrect | 0 |
 
 Incorrect responses do not deduct coins.
 
 ## 4.2 Correction System
 
-**First incorrect attempt:** Display a basic hint.
+**Incorrect answer:** the student is shown the worked steps and the correct answer, then moves on. The missed question is retired and cannot be answered again for credit.
 
-**Second incorrect attempt:** Display a more detailed hint or explanation.
+**Retest:** the next question is a new variant of the same skill, repeated until the student answers one correctly. This is the start of spiral review; a day-later repeat is planned for a later phase.
 
-**Additional incorrect attempts:** Provide guided assistance and, where appropriate, a worked example using a similar problem.
-
-The student must still answer the original question correctly before advancing.
-
-Students who require multiple attempts can still complete their assignments and activate their characters.
+**Daily quota:** only correct answers count toward the day's questions, so a student who misses still reaches activation by answering one correctly. A per-week cap on misses (300) stops cycling.
 
 ## 4.3 Teacher Reporting
 
@@ -611,7 +608,7 @@ When boss HP reaches zero while the castle is operational:
 
 ## 13.2 Training Period
 
-**Confirmed duration: 24 real-world hours.**
+**School edition: 0 hours by default. The next boss appears the moment one is destroyed.** The original design used a 24-real-world-hour pause; it is still available through `TUNING.trainingHours`.
 
 During training:
 
@@ -1036,7 +1033,7 @@ These are **provisional targets**, not permanently approved values.
 |---|---|
 | Daily questions | 0–20 |
 | Recommended default | 10 |
-| Daily question rewards | 10 / 5 / 2 |
+| Daily question reward | 10 (one attempt) |
 | Bonus correct answer | 20 |
 | Bonus incorrect answer | 0 |
 | Base damage | 1 |

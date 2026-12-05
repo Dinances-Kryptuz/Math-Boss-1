@@ -33,7 +33,11 @@ export interface PlayerWeek {
   donated: number;
   questions: number;
   firstTry: number;
-  currentWrong: number;
+  currentWrong: number; // legacy, always 0
+  /** Questions answered wrong this week. Each retires its question number; only correct answers count toward the daily quota. */
+  missed?: number;
+  /** Skill of the last miss: the next question is a fresh variant of it until answered correctly. */
+  retest?: SkillKey | null;
   bonus: Record<string, { choice: number; correct: boolean }>;
 }
 
@@ -111,8 +115,8 @@ export interface SubmitBonusReq extends SyncReq { requestId: string; index: numb
 export interface UpgradeReq extends SyncReq { requestId: string; key: UpgradeKey; expectedLevel: number; claimedRemaining?: number }
 export interface DonateReq extends SyncReq { requestId: string; project: ProjectKey; amount: number }
 
-export type DailyReply = Reply<StateReply & { question: PublicQuestion | null; index: number; wrongCount: number }>;
-export type SubmitDailyReply = Reply<StateReply & ({ correct: true; coins: number; attempts: number } | { correct: false; hint: string; wrongCount: number })>;
+export type DailyReply = Reply<StateReply & { question: PublicQuestion | null; index: number }>;
+export type SubmitDailyReply = Reply<StateReply & ({ correct: true; coins: number; retest: boolean } | { correct: false; prompt: string; answer: number; steps: string })>;
 export type BonusListReply = Reply<StateReply & { enabled: boolean; questions: PublicBonus[] }>;
 export type SubmitBonusReply = Reply<StateReply & { correct: boolean; coins: number; explanation: string }>;
 export type UpgradeReply = Reply<StateReply & { cost: number; level: number }>;

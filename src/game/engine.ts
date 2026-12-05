@@ -1,6 +1,6 @@
 // Event-driven combat engine. Between events the class DPS is constant, so damage is computed exactly from
 // elapsed time (no per-attack writes) and the same code handles live play, offline progress and dev time-skips.
-import { BOSS_ATTACK_INTERVAL, HOUR, TRAINING_DURATION, TUNING } from './constants';
+import { BOSS_ATTACK_INTERVAL, HOUR, TUNING } from './constants';
 import { spawnBoss } from './boss';
 import { nextBotSession, runBotSession } from './bots';
 import {
@@ -132,9 +132,9 @@ function handle(s: GameState, ev: GameEvent): void {
       boss.hp = 0;
       b.bossesDefeated += 1;
       b.phase = 'training';
-      b.trainingEndsAt = s.now + TRAINING_DURATION;
-      b.nextAttackAt = null;
-      log(s, `Boss ${boss.number} (${boss.name}) defeated! The class trains for 24 hours.`);
+      b.trainingEndsAt = s.now + TUNING.trainingHours * HOUR;
+      if (TUNING.trainingHours > 0) b.nextAttackAt = null; // with no pause the hourly attack clock keeps running
+      log(s, TUNING.trainingHours > 0 ? `Boss ${boss.number} (${boss.name}) defeated! The class trains for ${TUNING.trainingHours} hours.` : `Boss ${boss.number} (${boss.name}) defeated!`);
       break;
     }
     case 'boss_attack': {
@@ -155,7 +155,7 @@ function handle(s: GameState, ev: GameEvent): void {
       if (b.weekEnd - s.now > TUNING.noSpawnWindowHours * HOUR) {
         b.boss = spawnBoss(s, b.bossesDefeated + 1);
         b.phase = 'combat';
-        b.nextAttackAt = s.now + BOSS_ATTACK_INTERVAL;
+        b.nextAttackAt = b.nextAttackAt ?? s.now + BOSS_ATTACK_INTERVAL;
         log(s, `Boss ${b.boss.number} (${b.boss.name}) has appeared!`);
       } else {
         b.phase = 'idle';

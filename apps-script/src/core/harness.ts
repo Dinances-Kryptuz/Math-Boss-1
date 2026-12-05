@@ -78,7 +78,7 @@ export function setup(opts: { students?: number; tz?: string; settings?: Partial
       const d = await svc.getDaily(room.as(uid), { classroomId: cid, requestId: room.rid() });
       if (!d.ok || !d.question) throw new Error('no question');
       const settings = { ...defaultSettings(), ...(opts.settings ?? {}) };
-      const q = generateDailyQuestion({ studentId: `${SALT}:${uid}`, weekIndex: d.campaign.weekIndex, index: d.index, preset: settings.difficultyPreset, skills: settings.skills });
+      const q = generateDailyQuestion({ studentId: `${SALT}:${uid}`, weekIndex: d.campaign.weekIndex, index: d.index, preset: settings.difficultyPreset, skills: settings.skills, forceSkill: d.question.skill });
       return { index: d.index, answer: String(correct ? q.answer : q.answer + 1) };
     },
     correct: async (uid, cid = 'c1') => {

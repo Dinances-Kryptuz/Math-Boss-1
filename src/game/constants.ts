@@ -53,6 +53,7 @@ export interface Tuning {
   bossHpGrowth: number; // HP multiplier per boss stage
   bossTargetHours: number; // Boss 1 target active combat hours at Normal difficulty
   noSpawnWindowHours: number; // a new boss never spawns when this many hours or fewer remain in the campaign (approved for prototype testing: 30; the design doc §11.2 floor was 2)
+  trainingHours: number; // pause between a boss defeat and the next boss. 0 = the next boss appears the moment one is destroyed
   breachRecoveryFraction: number; // castle must recover to this share of max HP before combat resumes
   autoReconstructionPerHour: number; // share of max HP rebuilt per hour during a breach
   questionRepairFraction: number; // share of max HP per correct Daily Review answer during a breach
@@ -64,11 +65,12 @@ export interface Tuning {
 
 export const DEFAULT_TUNING: Readonly<Tuning> = Object.freeze({
   castleHpPerStudent: 400,
-  bossAttackPerHourRef: 120,
-  bossAttackGrowth: 1.2,
+  bossAttackPerHourRef: 85,
+  bossAttackGrowth: 1.0,
   bossHpGrowth: 1.5,
   bossTargetHours: 30,
   noSpawnWindowHours: 30,
+  trainingHours: 0,
   breachRecoveryFraction: 0.25,
   autoReconstructionPerHour: 0.005, // placeholder: the design leaves emergency repair rates to balance testing
   questionRepairFraction: 0.001, // placeholder, as above

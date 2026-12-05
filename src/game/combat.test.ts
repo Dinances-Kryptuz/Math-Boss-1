@@ -12,11 +12,11 @@ import { upgradeCost } from './upgrades';
 
 const near = (a: number, b: number, tolerance = 1e-6) => assert.ok(Math.abs(a - b) <= tolerance * Math.max(1, Math.abs(b)), `${a} vs ${b}`);
 
-test('castle HP is 400 per student and Boss 1 hits a 25-student castle for 120/hour', () => {
+test('castle HP is 400 per student and Boss 1 hits a 25-student castle for 85/hour', () => {
   const s = makeGame();
   assert.equal(castleMaxHp(s), 10_000);
-  assert.equal(s.battle.boss!.attackPerHour, 120);
-  assert.equal(bossAttackPerHour(25, 2), 144);
+  assert.equal(s.battle.boss!.attackPerHour, 85);
+  assert.equal(bossAttackPerHour(25, 2), 85);
 });
 
 test('boss HP grows 1.5x per stage', () => {
@@ -59,7 +59,7 @@ test('the first correct answer starts the boss attack clock', () => {
   submitDailyAnswer(s, 's1', answerFor(s, 's1', true));
   assert.equal(s.battle.nextAttackAt, s.now + HOUR);
   advance(s, s.now + HOUR);
-  assert.equal(s.battle.castleHp, 10_000 - 120);
+  assert.equal(s.battle.castleHp, 10_000 - 85);
 });
 
 test('idle damage equals class DPS x elapsed time', () => {
@@ -73,7 +73,9 @@ test('idle damage equals class DPS x elapsed time', () => {
   near(getStudent(s, 's1').weekDamage, 1.025 * 1800, 1e-9);
 });
 
-test('boss defeat starts a 24-hour training period, then a stronger boss appears', () => {
+test('boss defeat starts a 24-hour training period, then a stronger boss appears', (t) => {
+  setTuning({ trainingHours: 24 });
+  t.after(() => resetTuning());
   const s = makeGame();
   devActivateAll(s);
   const boss1 = s.battle.boss!;
@@ -84,7 +86,7 @@ test('boss defeat starts a 24-hour training period, then a stronger boss appears
   assert.equal(s.battle.phase, 'training');
   assert.equal(s.battle.bossesDefeated, 1);
   const castleAfterVictory = s.battle.castleHp;
-  assert.ok(castleAfterVictory >= 10_000 - 120);
+  assert.ok(castleAfterVictory >= 10_000 - 85);
   const damageAtVictory = getStudent(s, 's1').weekDamage;
 
   advance(s, start + hours(13)); // mid-training: nothing attacks, nothing is damaged
@@ -96,13 +98,15 @@ test('boss defeat starts a 24-hour training period, then a stronger boss appears
   assert.equal(s.battle.phase, 'combat');
   const boss2 = s.battle.boss!;
   assert.equal(boss2.number, 2);
-  assert.equal(boss2.attackPerHour, 144);
+  assert.equal(boss2.attackPerHour, 85);
   assert.ok(boss2.maxHp - boss2.hp < 100); // only about a second of fighting so far
   assert.ok(Math.abs(boss2.maxHp - stage1Hp * 1.5) <= 2);
   assert.equal(s.battle.bossesDefeated, 1);
 });
 
-test('students can still buy upgrades and train during the training period', () => {
+test('students can still buy upgrades and train during the training period', (t) => {
+  setTuning({ trainingHours: 24 });
+  t.after(() => resetTuning());
   const s = makeGame();
   devActivateAll(s);
   s.battle.boss!.hp = 0;
@@ -116,19 +120,19 @@ test('boss attacks hit the castle once an hour, reduced by armor', () => {
   const s = makeGame();
   devActivateAll(s);
   advance(s, s.now + hours(3));
-  assert.equal(s.battle.castleHp, 10_000 - 3 * 120);
+  assert.equal(s.battle.castleHp, 10_000 - 3 * 85);
 
   const armored = makeGame();
   armored.projects.plating.level = 2; // 10% armor
   devActivateAll(armored);
   advance(armored, armored.now + hours(3));
-  assert.equal(armored.battle.castleHp, 10_000 - 3 * 108);
+  assert.equal(armored.battle.castleHp, 10_000 - 3 * 77);
 });
 
 test('castle breach pauses student damage, then recovers to 25% and combat resumes', () => {
   const s = makeGame();
   devActivateAll(s);
-  s.battle.castleHp = 100;
+  s.battle.castleHp = 80;
   advance(s, s.now + HOUR);
   assert.equal(s.battle.phase, 'breach');
   assert.equal(s.battle.castleHp, 0);
@@ -237,16 +241,17 @@ test('simulated classmates are deterministic and keep the game state valid over 
   assert.ok(a.battle.boss!.hp >= 0);
 });
 
-test('default combat values: design values plus the two owner-approved changes (30h spawn cutoff, 120 attack/hour)', () => {
+test('default combat values: design values plus the owner-approved 30h spawn cutoff plus the provisional instant-rotation rebalance (85 attack/hour, no per-stage growth)', () => {
   assert.deepEqual(
     { ...DEFAULT_TUNING },
     {
       castleHpPerStudent: 400,
-      bossAttackPerHourRef: 120,
-      bossAttackGrowth: 1.2,
+      bossAttackPerHourRef: 85,
+      bossAttackGrowth: 1.0,
       bossHpGrowth: 1.5,
       bossTargetHours: 30,
       noSpawnWindowHours: 30,
+      trainingHours: 0,
       breachRecoveryFraction: 0.25,
       autoReconstructionPerHour: 0.005,
       questionRepairFraction: 0.001,
