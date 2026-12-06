@@ -1493,6 +1493,7 @@ var MB = (() => {
   var API_VERSION = 1;
   var EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
   var GAME_CALLS = /* @__PURE__ */ new Set(["sync", "getDaily", "submitDaily", "getBonus", "submitBonus", "upgrade", "donate"]);
+  var OPEN_TESTING_CALLS = /* @__PURE__ */ new Set(["claimTeacher"]);
   var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom", "importBonus"]);
   var fail2 = (code, reason) => ({ ok: false, code, reason });
   var classroomInfo = (d) => {
@@ -1530,7 +1531,7 @@ var MB = (() => {
   }
   var GUEST_ID = /^[a-f0-9]{24,48}$/;
   function dispatch(deps, name, args, guestId) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d;
     let email = String((_a = deps.identity.activeEmail()) != null ? _a : "").trim().toLowerCase();
     const classroom = deps.store.runTransaction((tx) => tx.get(DOC_PATHS.classroom(CLASSROOM)));
     const testing = !!classroom && classroom.openTesting === true;
@@ -1553,7 +1554,7 @@ var MB = (() => {
     if (!testing && (domains.length === 0 || !domains.includes(domain))) {
       throw new ServiceError("permission-denied", "Use your school Google account (this account is not in the school domain).");
     }
-    const teacher = guest ? false : deps.store.runTransaction((tx) => {
+    const teacher = deps.store.runTransaction((tx) => {
       const t = tx.get(DOC_PATHS.teacher(email));
       return !!t && t.status === "active";
     });
@@ -1568,6 +1569,10 @@ var MB = (() => {
       return { ok: true, version: API_VERSION, role, email: role === "none" ? "" : email, classroom: role === "none" ? null : classroomInfo(classroom) };
     }
     if (classroom.status !== "active") throw new ServiceError("failed-precondition", "This class is archived.");
+    if (OPEN_TESTING_CALLS.has(name)) {
+      if (!testing) throw new ServiceError("permission-denied", "That is only available in open testing mode.");
+      return claimTeacher(deps, caller, String((_d = classroom.teacherCode) != null ? _d : ""), exact(args, ["code"]));
+    }
     if (GAME_CALLS.has(name)) {
       const a = args;
       if (a && typeof a === "object" && a.classroomId !== CLASSROOM) throw new ServiceError("not-found", "Classroom not found.");
@@ -1615,6 +1620,18 @@ var MB = (() => {
     const r = deps.bonusImport.run(a.text, a.mode, a.commit);
     if (r.imported) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "importBonus", `${r.valid} questions, ${a.mode}`);
     return { ok: true, result: r };
+  }
+  function claimTeacher(deps, caller, real, a) {
+    var _a;
+    const given = typeof a.code === "string" ? a.code.trim().toLowerCase() : "";
+    let diff = real.length === 16 ? 0 : 1;
+    for (let i = 0; i < 16; i++) diff |= (given.charCodeAt(i) || 0) ^ (real.toLowerCase().charCodeAt(i) || 1);
+    if (given.length !== 16 || diff !== 0) throw new ServiceError("permission-denied", "That teacher code is not right. It is in the Settings sheet, on the teacherCode row.");
+    deps.store.runTransaction((tx) => {
+      tx.set(DOC_PATHS.teacher(caller.uid), { email: caller.uid, status: "active", via: "teacher-code" });
+    }, { write: true });
+    (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "claimTeacher", "teacher code used");
+    return { ok: true };
   }
   function enrollTester(deps, email, guest) {
     const path2 = DOC_PATHS.member(CLASSROOM, email);
@@ -2089,7 +2106,7 @@ var MB = (() => {
       }
     }
   };
-  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt", "openTesting"];
+  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt", "openTesting", "teacherCode"];
   function settingsToClassroom(rows) {
     var _a;
     const kv = /* @__PURE__ */ new Map();
@@ -2110,6 +2127,8 @@ var MB = (() => {
       status: kv.get("classStatus") === "archived" ? "archived" : "active",
       // TEST MODE ONLY: lets any Google visitor in without an email list. Off unless the owner types TRUE in the Settings sheet.
       openTesting: ((_a = kv.get("openTesting")) == null ? void 0 : _a.toUpperCase()) === "TRUE",
+      teacherCode: kv.get("teacherCode") || "",
+      // never sent to the browser (see classroomInfo)
       settings,
       createdAt: Date.parse(kv.get("setupAt") || "") || void 0
     };
@@ -2546,7 +2565,8 @@ var MB = (() => {
       spreadsheetId: sheetId,
       schemaVersion: SCHEMA_VERSION,
       setupAt: new Date(env.now()).toISOString(),
-      openTesting: "FALSE"
+      openTesting: "FALSE",
+      teacherCode: env.uuid().replace(/-/g, "").slice(0, 16)
     };
     const forced = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
     upsertSettings(b, settings, defaults, forced, report);
@@ -2559,7 +2579,7 @@ var MB = (() => {
       );
     }
     if (norm2(after.get("openTesting")).toUpperCase() === "TRUE") {
-      report.warnings.push("OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss.");
+      report.warnings.push("OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss. To open the teacher page from a browser Google does not identify, use the code in Settings > teacherCode.");
     }
     const t = b.lastRow(SHEET.teachers) >= 2 ? b.readRows(SHEET.teachers, 2, b.lastRow(SHEET.teachers) - 1, 3) : [];
     const mine = t.find((r) => norm2(r[0]).toLowerCase() === runner);

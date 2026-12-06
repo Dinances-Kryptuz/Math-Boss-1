@@ -73,6 +73,8 @@ export interface TeacherService {
 }
 
 export interface SchoolCloud {
+  /** TEST MODE: proves this browser is the teacher using the code in the Settings sheet. */
+  claimTeacher(code: string): Promise<void>;
   whoAmI(): Promise<WhoAmI>;
   /** The trusted game service. Intents in, authoritative results out. */
   game: GameApi;

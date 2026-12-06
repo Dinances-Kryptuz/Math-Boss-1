@@ -130,6 +130,7 @@ export function runSetup(env: SetupEnv): SetupReport {
     schemaVersion: SCHEMA_VERSION,
     setupAt: new Date(env.now()).toISOString(),
     openTesting: 'FALSE',
+    teacherCode: env.uuid().replace(/-/g, '').slice(0, 16),
   };
   const forced: Partial<Record<string, string>> = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
   upsertSettings(b, settings, defaults, forced, report);
@@ -145,7 +146,7 @@ export function runSetup(env: SetupEnv): SetupReport {
   }
 
   if (norm(after.get('openTesting')).toUpperCase() === 'TRUE') {
-    report.warnings.push('OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss.');
+    report.warnings.push('OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss. To open the teacher page from a browser Google does not identify, use the code in Settings > teacherCode.');
   }
 
   // --- teachers: the owner is always a teacher

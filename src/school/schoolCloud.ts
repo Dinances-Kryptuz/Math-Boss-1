@@ -36,6 +36,7 @@ export function createSchoolCloud(t: Transport): SchoolCloud {
       const r = await strict('whoAmI', {});
       return { role: r.role as WhoAmI['role'], email: String(r.email ?? ''), classroom: (r.classroom as Classroom | null) ?? null };
     },
+    claimTeacher: async (code) => void (await strict('claimTeacher', { code })),
     game: api,
     teacher: {
       listRoster: async () => (await strict('roster', {})).students as never,

@@ -6,6 +6,36 @@ import TeacherHome from './cloud/TeacherHome';
 
 type State = { kind: 'loading' } | { kind: 'error'; message: string; canRetry: boolean } | { kind: 'ready'; who: WhoAmI; classroom: Classroom };
 
+/** TEST MODE only: lets the owner open the teacher page from a browser Google does not identify. */
+function TeacherCode({ cloud, onDone }: { cloud: SchoolCloud; onDone: () => void }) {
+  const [code, setCode] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      await cloud.claimTeacher(code);
+      onDone();
+    } catch (e) {
+      setMsg(toCloudError(e).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="card">
+      <summary>I am the teacher (testing)</summary>
+      <p className="muted small">Open the spreadsheet, go to the Settings tab, and copy the value on the <code>teacherCode</code> row.</p>
+      <div className="row">
+        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="teacher code" aria-label="Teacher code" autoComplete="off" />
+        <button disabled={busy || !code.trim()} onClick={() => void go()}>Open teacher page</button>
+      </div>
+      {msg && <p className="error">{msg}</p>}
+    </details>
+  );
+}
+
 /**
  * The whole app. It asks the server who the visitor is (the server works that out from their Google account) and shows the student
  * game, the teacher page, or an explanation. Nothing here decides access: every call is re-checked on the server.
@@ -54,6 +84,7 @@ export default function SchoolApp({ cloud, badge = 'School edition' }: { cloud: 
           {state.canRetry && <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
         </div>
       )}
+      {state.kind === 'ready' && state.who.role === 'student' && state.classroom.openTesting && <TeacherCode cloud={cloud} onDone={() => setAttempt((n) => n + 1)} />}
       {state.kind === 'ready' && state.who.role === 'student' && <MultiplayerStudent cloud={cloud} classroom={state.classroom} />}
       {state.kind === 'ready' && state.who.role === 'teacher' && (
         <TeacherHome cloud={cloud} classroom={state.classroom} email={state.who.email} onUpdated={(c) => setState({ ...state, classroom: c })} />

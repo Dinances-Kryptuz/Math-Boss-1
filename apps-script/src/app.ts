@@ -41,6 +41,7 @@ export interface AppDeps {
 type Json = Record<string, unknown>;
 const EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
 const GAME_CALLS = new Set(['sync', 'getDaily', 'submitDaily', 'getBonus', 'submitBonus', 'upgrade', 'donate']);
+const OPEN_TESTING_CALLS = new Set(['claimTeacher']);
 const TEACHER_CALLS = new Set(['roster', 'addStudents', 'setStudentStatus', 'updateClassroom', 'importBonus']);
 
 const fail = (code: string, reason: string): Fail => ({ ok: false, code, reason });
@@ -122,12 +123,10 @@ async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: str
 
   // 3. What is this person allowed to be? Read from the protected sheets, never from the request. Students are confirmed by the
   //    game service itself (it reads their roster row inside every call), so only teachers are looked up here.
-  const teacher = guest
-    ? false
-    : await deps.store.runTransaction(async (tx) => {
-        const t = await tx.get<Doc>(DOC_PATHS.teacher(email));
-        return !!t && t.status === 'active';
-      });
+  const teacher = await deps.store.runTransaction(async (tx) => {
+    const t = await tx.get<Doc>(DOC_PATHS.teacher(email));
+    return !!t && t.status === 'active';
+  });
   if (testing && !teacher) await enrollTester(deps, email, guest);
 
   if (name === 'whoAmI') {
@@ -142,6 +141,12 @@ async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: str
     return { ok: true, version: API_VERSION, role, email: role === 'none' ? '' : email, classroom: role === 'none' ? null : classroomInfo(classroom) };
   }
   if (classroom.status !== 'active') throw new ServiceError('failed-precondition', 'This class is archived.');
+
+  if (OPEN_TESTING_CALLS.has(name)) {
+    // TEST MODE only: a visitor Google does not identify can prove they are the teacher with the code in the Settings sheet.
+    if (!testing) throw new ServiceError('permission-denied', 'That is only available in open testing mode.');
+    return claimTeacher(deps, caller, String(classroom.teacherCode ?? ''), exact(args, ['code']));
+  }
 
   if (GAME_CALLS.has(name)) {
     // The game service re-checks membership itself (students) or the Teachers sheet (teacher `sync` only).
@@ -181,6 +186,19 @@ async function importBonus(deps: AppDeps, caller: Caller, a: Json): Promise<Json
   const r = await deps.bonusImport.run(a.text, a.mode, a.commit);
   if (r.imported) deps.audit?.(caller.uid, 'importBonus', `${r.valid} questions, ${a.mode}`);
   return { ok: true, result: r } as unknown as Json; // the call itself succeeded even when the file has problems: they are in `result`
+}
+
+async function claimTeacher(deps: AppDeps, caller: Caller, real: string, a: Json): Promise<Json> {
+  const given = typeof a.code === 'string' ? a.code.trim().toLowerCase() : '';
+  // Compare every character so the time taken does not reveal how much of a guess was right.
+  let diff = real.length === 16 ? 0 : 1;
+  for (let i = 0; i < 16; i++) diff |= (given.charCodeAt(i) || 0) ^ (real.toLowerCase().charCodeAt(i) || 1);
+  if (given.length !== 16 || diff !== 0) throw new ServiceError('permission-denied', 'That teacher code is not right. It is in the Settings sheet, on the teacherCode row.');
+  await deps.store.runTransaction(async (tx) => {
+    tx.set(DOC_PATHS.teacher(caller.uid), { email: caller.uid, status: 'active', via: 'teacher-code' });
+  }, { write: true });
+  deps.audit?.(caller.uid, 'claimTeacher', 'teacher code used');
+  return { ok: true };
 }
 
 /** TEST MODE: a visitor who is not on the list joins the class on their first visit. A student a teacher removed stays removed. */
