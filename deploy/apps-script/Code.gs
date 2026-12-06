@@ -52,7 +52,7 @@ var MB = (() => {
     try {
       formatter(tz).format(0);
       return true;
-    } catch {
+    } catch (e) {
       return false;
     }
   }
@@ -152,13 +152,57 @@ var MB = (() => {
     repairs: { label: "Castle Repairs", baseCost: 250, maxLevel: null, blurb: "Restore 20% of max castle HP" }
   };
 
+  // src/game/exact.ts
+  var BASE = 1e7;
+  function ceilScaled(start, mul, level, div0, div) {
+    let d = [];
+    for (let v = start; v > 0; v = Math.floor(v / BASE)) d.push(v % BASE);
+    if (!d.length) return 0;
+    const mulSmall = (k) => {
+      let carry = 0;
+      for (let i = 0; i < d.length; i++) {
+        const v = d[i] * k + carry;
+        d[i] = v % BASE;
+        carry = Math.floor(v / BASE);
+      }
+      while (carry > 0) {
+        d.push(carry % BASE);
+        carry = Math.floor(carry / BASE);
+      }
+    };
+    let remainder = false;
+    const divSmall = (k) => {
+      let rem = 0;
+      for (let i = d.length - 1; i >= 0; i--) {
+        const v = rem * BASE + d[i];
+        d[i] = Math.floor(v / k);
+        rem = v % k;
+      }
+      if (rem !== 0) remainder = true;
+      while (d.length && d[d.length - 1] === 0) d.pop();
+    };
+    for (let i = 0; i < level; i++) mulSmall(mul);
+    if (div0 !== 1) divSmall(div0);
+    for (let i = 0; i < level; i++) divSmall(div);
+    if (remainder) {
+      let i = 0;
+      for (; i < d.length; i++) {
+        if (++d[i] < BASE) break;
+        d[i] = 0;
+      }
+      if (i === d.length) d.push(1);
+    }
+    if (!d.length) return 0;
+    let text = String(d[d.length - 1]);
+    for (let i = d.length - 2; i >= 0; i--) text += String(d[i]).padStart(7, "0");
+    return Number(text);
+  }
+
   // src/game/upgrades.ts
   function upgradeCost(key, level) {
     const d = UPGRADE_DEFS[key];
     const [n, m] = d.growth;
-    const num = BigInt(d.baseCost) * BigInt(n) ** BigInt(level);
-    const den = BigInt(m) ** BigInt(level);
-    return Number((num + den - 1n) / den);
+    return ceilScaled(d.baseCost, n, level, 1, m);
   }
   function isMaxed(u, key) {
     const max = UPGRADE_DEFS[key].maxLevel;
@@ -249,9 +293,7 @@ var MB = (() => {
   var freshProjects = () => Object.fromEntries(PROJECT_KEYS.map((k) => [k, { level: 0, funded: 0 }]));
   function projectCost(key, level, classSize) {
     const [n, m] = TUNING.projectRepeatGrowth;
-    const num = BigInt(PROJECT_DEFS[key].baseCost) * BigInt(classSize) * BigInt(n) ** BigInt(level);
-    const den = BigInt(REFERENCE_CLASS_SIZE) * BigInt(m) ** BigInt(level);
-    return Math.max(1, Number((num + den - 1n) / den));
+    return Math.max(1, ceilScaled(PROJECT_DEFS[key].baseCost * classSize, n, level, REFERENCE_CLASS_SIZE, m));
   }
 
   // src/game/campaign.ts
@@ -299,6 +341,7 @@ var MB = (() => {
     };
   }
   function beginWeek(c, at, weekStart, ctx, roster2) {
+    var _a;
     if (c.weekIndex > 0) {
       c.history.unshift({
         weekIndex: c.weekIndex,
@@ -332,7 +375,7 @@ var MB = (() => {
     c.zeroWeekAcc = 0;
     c.lastSettledAt = Math.max(c.lastSettledAt, at);
     c.boss = spawnBoss(bossInputs(c, ctx, roster2, at), 1);
-    if (isZeroQuestionWeek(ctx.settings)) applyZeroWeek(c, roster2, at, ctx.rosterAt ?? at);
+    if (isZeroQuestionWeek(ctx.settings)) applyZeroWeek(c, roster2, at, (_a = ctx.rosterAt) != null ? _a : at);
     note(c, at, c.weekIndex === 1 ? "The campaign begins! Boss 1 appears." : "A new weekly campaign begins! The castle is restored and Boss 1 appears.");
   }
   function bossInputs(c, ctx, roster2, at) {
@@ -414,6 +457,7 @@ var MB = (() => {
     }
   }
   function handle(c, ev, ctx, rosterFor) {
+    var _a;
     switch (ev.kind) {
       case "week_end":
         beginWeek(c, ev.time, c.weekEnd, ctx, rosterFor());
@@ -445,7 +489,7 @@ var MB = (() => {
         if (c.weekEnd - ev.time > TUNING.noSpawnWindowHours * HOUR) {
           c.boss = spawnBoss(bossInputs(c, ctx, rosterFor(), ev.time), c.bossesDefeated + 1);
           c.phase = "combat";
-          c.nextAttackAt = c.nextAttackAt ?? (c.activatedCount > 0 ? ev.time + BOSS_ATTACK_INTERVAL : null);
+          c.nextAttackAt = (_a = c.nextAttackAt) != null ? _a : c.activatedCount > 0 ? ev.time + BOSS_ATTACK_INTERVAL : null;
           note(c, ev.time, `Boss ${c.boss.number} (${c.boss.name}) has appeared!`);
         } else {
           c.phase = "idle";
@@ -744,10 +788,11 @@ var MB = (() => {
     return "hard";
   }
   function generateDailyQuestion(opts) {
+    var _a;
     const rng = rngFor("daily", opts.studentId, opts.weekIndex, opts.index);
     const skills = opts.skills.length ? opts.skills : ALL_SKILLS;
     const picked = pick(rng, skills);
-    const skill = opts.forceSkill ?? picked;
+    const skill = (_a = opts.forceSkill) != null ? _a : picked;
     const difficulty = pickDifficulty(rng, opts.preset);
     const core = TEMPLATES[skill](rng, difficulty);
     let example = TEMPLATES[skill](rng, difficulty);
@@ -846,7 +891,7 @@ var MB = (() => {
   // apps-script/src/core/bonusBank.ts
   var BONUS_PER_WEEK2 = 3;
   function validateBonusBank(raw) {
-    const list = raw?.questions;
+    const list = raw == null ? void 0 : raw.questions;
     if (!Array.isArray(list) || list.length < BONUS_PER_WEEK2) throw new Error(`The bank needs at least ${BONUS_PER_WEEK2} questions.`);
     const seen = /* @__PURE__ */ new Set();
     return list.map((q, i) => {
@@ -923,7 +968,8 @@ var MB = (() => {
     const d = defaultSettings();
     const r = raw && typeof raw === "object" ? raw : {};
     const dq = Array.from({ length: 7 }, (_, i) => {
-      const n = Math.round(Number(r.dailyQuestions?.[i] ?? d.dailyQuestions[i]));
+      var _a, _b;
+      const n = Math.round(Number((_b = (_a = r.dailyQuestions) == null ? void 0 : _a[i]) != null ? _b : d.dailyQuestions[i]));
       return Math.min(20, Math.max(0, Number.isFinite(n) ? n : 0));
     });
     const skills = (Array.isArray(r.skills) ? r.skills : []).filter((k) => ALL_SKILLS.includes(k));
@@ -951,10 +997,11 @@ var MB = (() => {
   var fail = (code, reason, hint) => ({ ok: false, code, reason, ...hint ? { hint } : {} });
   var GameService = class {
     constructor(opts) {
+      var _a, _b;
       this.store = opts.store;
       this.clock = opts.clock;
-      this.newSalt = opts.newSalt ?? defaultSalt;
-      this.bonusBank = opts.bonusBank ?? { load: () => null };
+      this.newSalt = (_a = opts.newSalt) != null ? _a : defaultSalt;
+      this.bonusBank = (_b = opts.bonusBank) != null ? _b : { load: () => null };
     }
     // ------------------------------------------------------------------ public operations
     sync(caller, req) {
@@ -973,6 +1020,7 @@ var MB = (() => {
       if (!Number.isInteger(r.index) || r.index < 0) throw new ServiceError("invalid-argument", "Invalid question index.");
       if (typeof r.answer !== "string" || r.answer.length > 32) throw new ServiceError("invalid-argument", "Invalid answer.");
       return this.run(caller, r.classroomId, "submitDaily", { mutating: true, requestId: r.requestId, settle: "force" }, (p) => {
+        var _a, _b, _c;
         const player = p.player;
         const week = player.week;
         const { question, index } = this.currentQuestion(p);
@@ -981,8 +1029,8 @@ var MB = (() => {
         const value = parseAnswer(r.answer);
         if (value === null) return fail("not-a-number", "Please enter a number.");
         if (value !== question.answer) {
-          if ((week.missed ?? 0) >= LIMITS.maxMissesPerWeek) return fail("too-many-misses", "You have used all of this week's practice misses. Ask your teacher for help.");
-          week.missed = (week.missed ?? 0) + 1;
+          if (((_a = week.missed) != null ? _a : 0) >= LIMITS.maxMissesPerWeek) return fail("too-many-misses", "You have used all of this week's practice misses. Ask your teacher for help.");
+          week.missed = ((_b = week.missed) != null ? _b : 0) + 1;
           week.retest = question.skill;
           return { ok: true, correct: false, prompt: question.prompt, answer: question.answer, steps: `${question.hints[0]} ${question.hints[1]}`.trim() };
         }
@@ -990,7 +1038,7 @@ var MB = (() => {
         const wasRetest = week.retest === question.skill;
         player.coins += coins;
         player.lifetimeCoins += coins;
-        player.lifetimeQuestions = (player.lifetimeQuestions ?? 0) + 1;
+        player.lifetimeQuestions = ((_c = player.lifetimeQuestions) != null ? _c : 0) + 1;
         week.questions += 1;
         week.firstTry += 1;
         week.currentWrong = 0;
@@ -1099,6 +1147,7 @@ var MB = (() => {
       const sid = r.studentId;
       if (!caller || typeof caller.uid !== "string" || !caller.uid) throw new ServiceError("unauthenticated", "Please sign in.");
       return this.store.runTransaction((tx) => {
+        var _a, _b, _c, _d, _e, _f;
         const [classroom, member, playerRaw, campaignRaw] = tx.getMany([path.classroom(cid), path.member(cid, sid), path.player(cid, sid), path.campaign(cid)]);
         if (!this.isTeacher(tx, caller)) throw new ServiceError("permission-denied", "Only a teacher can remove students.");
         if (!classroom) throw new ServiceError("not-found", "Classroom not found.");
@@ -1113,9 +1162,9 @@ var MB = (() => {
           now,
           tz,
           settings: normalizeSettings(classroom.settings),
-          campaign: campaignRaw ?? newCampaign(now, tz),
-          player: playerRaw ?? null,
-          joinedAt: msOf(member.approvedAt) ?? msOf(member.requestedAt),
+          campaign: campaignRaw != null ? campaignRaw : newCampaign(now, tz),
+          player: playerRaw != null ? playerRaw : null,
+          joinedAt: (_a = msOf(member.approvedAt)) != null ? _a : msOf(member.requestedAt),
           isTeacher: false,
           campaignDirty: !campaignRaw,
           playerDirty: false,
@@ -1125,8 +1174,8 @@ var MB = (() => {
         this.settleTo(p, "force");
         const c = p.campaign;
         const zero = { damage: 0, speed: 0, critChance: 0, critDamage: 0 };
-        const upgrades = p.player?.upgrades ?? zero;
-        const week = p.player?.week;
+        const upgrades = (_c = (_b = p.player) == null ? void 0 : _b.upgrades) != null ? _c : zero;
+        const week = (_d = p.player) == null ? void 0 : _d.week;
         let contributing = 0;
         if (week && week.index === c.weekIndex) {
           if (week.activated) {
@@ -1141,7 +1190,7 @@ var MB = (() => {
           removeStudentDps(c, contributing);
           p.campaignDirty = true;
         }
-        p.player ?? (p.player = { uid: sid, nickname: String(member.displayName ?? "Student"), coins: 0, lifetimeCoins: 0, upgrades, createdAt: now });
+        (_f = p.player) != null ? _f : p.player = { uid: sid, nickname: String((_e = member.displayName) != null ? _e : "Student"), coins: 0, lifetimeCoins: 0, upgrades, createdAt: now };
         {
           const w = week && week.index === c.weekIndex ? week : { index: c.weekIndex, activated: false, accAt: 0, dps: 0, damage: 0, donated: 0, questions: 0, firstTry: 0, currentWrong: 0, bonus: {} };
           w.activated = false;
@@ -1177,7 +1226,7 @@ var MB = (() => {
           now,
           tz,
           settings: normalizeSettings(classroom.settings),
-          campaign: campaignRaw ?? newCampaign(now, tz),
+          campaign: campaignRaw != null ? campaignRaw : newCampaign(now, tz),
           player: null,
           joinedAt: null,
           isTeacher: true,
@@ -1195,6 +1244,7 @@ var MB = (() => {
     run(caller, cid, kind, opts, body) {
       if (!caller || typeof caller.uid !== "string" || !caller.uid) throw new ServiceError("unauthenticated", "Please sign in.");
       return this.store.runTransaction((tx) => {
+        var _a, _b, _c, _d;
         const [classroom, member, playerRaw, campaignRaw, secretsRaw] = tx.getMany([
           path.classroom(cid),
           path.member(cid, caller.uid),
@@ -1219,23 +1269,23 @@ var MB = (() => {
           now,
           tz,
           settings: normalizeSettings(classroom.settings),
-          campaign: campaignRaw ?? newCampaign(now, tz),
+          campaign: campaignRaw != null ? campaignRaw : newCampaign(now, tz),
           player: null,
-          joinedAt: member ? msOf(member.approvedAt) ?? msOf(member.requestedAt) : null,
+          joinedAt: member ? (_a = msOf(member.approvedAt)) != null ? _a : msOf(member.requestedAt) : null,
           isTeacher,
           campaignDirty: !campaignRaw,
           playerDirty: false,
           roster: null,
-          salt: typeof secretsRaw?.questionSalt === "string" ? secretsRaw.questionSalt : ""
+          salt: typeof (secretsRaw == null ? void 0 : secretsRaw.questionSalt) === "string" ? secretsRaw.questionSalt : ""
         };
         if (!prep.salt) {
           prep.salt = this.newSalt();
           tx.set(path.secrets(cid), { questionSalt: prep.salt });
         }
         if (!isTeacher) {
-          prep.player = playerRaw ?? {
+          prep.player = playerRaw != null ? playerRaw : {
             uid: caller.uid,
-            nickname: String(member?.displayName ?? "Student"),
+            nickname: String((_b = member == null ? void 0 : member.displayName) != null ? _b : "Student"),
             coins: 0,
             lifetimeCoins: 0,
             upgrades: { damage: 0, speed: 0, critChance: 0, critDamage: 0 },
@@ -1243,7 +1293,7 @@ var MB = (() => {
           };
           prep.playerDirty = !playerRaw;
           if (opts.requestId) {
-            const prior = prep.player.recentOps?.find((o) => o.id === opts.requestId);
+            const prior = (_c = prep.player.recentOps) == null ? void 0 : _c.find((o) => o.id === opts.requestId);
             if (prior) {
               if (prior.kind !== kind) throw new ServiceError("invalid-argument", "That request id was used for a different operation.");
               this.settleTo(prep, "lazy");
@@ -1259,7 +1309,7 @@ var MB = (() => {
         const core = body(prep);
         if (!core.ok) return { ...core };
         if (!isTeacher && opts.requestId) {
-          const ops = [...prep.player.recentOps ?? [], { id: opts.requestId, kind, at: now, result: core }];
+          const ops = [...(_d = prep.player.recentOps) != null ? _d : [], { id: opts.requestId, kind, at: now, result: core }];
           prep.player.recentOps = ops.slice(-LIMITS.recentOps);
         }
         if (!isTeacher && (opts.mutating || prep.playerDirty)) prep.playerDirty = true;
@@ -1276,8 +1326,9 @@ var MB = (() => {
       return !!t && t.status === "active";
     }
     rateLimit(p) {
+      var _a;
       const player = p.player;
-      let rl = player.rl ?? { windowStart: p.now, count: 0 };
+      let rl = (_a = player.rl) != null ? _a : { windowStart: p.now, count: 0 };
       if (p.now - rl.windowStart >= 6e4 || p.now < rl.windowStart) rl = { windowStart: p.now, count: 0 };
       if (rl.count >= LIMITS.opsPerMinute) throw new ServiceError("resource-exhausted", "Too many requests. Please slow down.");
       player.rl = { windowStart: rl.windowStart, count: rl.count + 1 };
@@ -1290,11 +1341,14 @@ var MB = (() => {
       if (members.length > LIMITS.maxRoster) throw new ServiceError("failed-precondition", `A classroom can have at most ${LIMITS.maxRoster} active students.`);
       const uids = members.map(([id]) => id);
       const players = p.tx.getMany(uids.map((u) => path.player(p.cid, u)));
-      p.roster = uids.map((uid, i) => ({
-        uid,
-        upgrades: players[i]?.upgrades ?? { damage: 0, speed: 0, critChance: 0, critDamage: 0 },
-        coins: players[i]?.coins ?? 0
-      }));
+      p.roster = uids.map((uid, i) => {
+        var _a, _b, _c, _d;
+        return {
+          uid,
+          upgrades: (_b = (_a = players[i]) == null ? void 0 : _a.upgrades) != null ? _b : { damage: 0, speed: 0, critChance: 0, critDamage: 0 },
+          coins: (_d = (_c = players[i]) == null ? void 0 : _c.coins) != null ? _d : 0
+        };
+      });
       return p.roster;
     }
     ctx(p) {
@@ -1355,14 +1409,16 @@ var MB = (() => {
     }
     // ------------------------------------------------------------------ questions & views
     dailyUnlocked(p) {
+      var _a;
       const today = weekdayIndexZ(p.now, p.tz);
       let total = 0;
-      for (let i = 0; i <= today; i++) total += p.settings.dailyQuestions[i] ?? 0;
+      for (let i = 0; i <= today; i++) total += (_a = p.settings.dailyQuestions[i]) != null ? _a : 0;
       return total;
     }
     currentQuestion(p) {
+      var _a, _b;
       const week = p.player.week;
-      const index = week.questions + (week.missed ?? 0);
+      const index = week.questions + ((_a = week.missed) != null ? _a : 0);
       if (this.dailyUnlocked(p) - week.questions <= 0) return { question: null, index };
       return {
         index,
@@ -1373,11 +1429,12 @@ var MB = (() => {
           index,
           preset: p.settings.difficultyPreset,
           skills: p.settings.skills,
-          forceSkill: week.retest ?? void 0
+          forceSkill: (_b = week.retest) != null ? _b : void 0
         })
       };
     }
     stateReply(p) {
+      var _a, _b, _c, _d;
       const player = p.player;
       let me = null;
       if (player) {
@@ -1389,14 +1446,14 @@ var MB = (() => {
           coins: player.coins,
           lifetimeCoins: player.lifetimeCoins,
           upgrades: player.upgrades,
-          dps: w?.activated ? w.dps : 0,
-          activated: !!w?.activated,
+          dps: (w == null ? void 0 : w.activated) ? w.dps : 0,
+          activated: !!(w == null ? void 0 : w.activated),
           weekDamage: w ? w.damage + (w.activated ? Math.max(0, w.dps * (p.campaign.acc - w.accAt)) : 0) : 0,
-          weekDonated: w?.donated ?? 0,
-          weekQuestions: w?.questions ?? 0,
+          weekDonated: (_a = w == null ? void 0 : w.donated) != null ? _a : 0,
+          weekQuestions: (_b = w == null ? void 0 : w.questions) != null ? _b : 0,
           dailyUnlocked: unlocked,
-          dailyRemaining: Math.max(0, unlocked - (w?.questions ?? 0)),
-          currentWrong: w?.currentWrong ?? 0
+          dailyRemaining: Math.max(0, unlocked - ((_c = w == null ? void 0 : w.questions) != null ? _c : 0)),
+          currentWrong: (_d = w == null ? void 0 : w.currentWrong) != null ? _d : 0
         };
       }
       return { serverNow: p.now, campaign: p.campaign, me };
@@ -1438,20 +1495,24 @@ var MB = (() => {
   var GAME_CALLS = /* @__PURE__ */ new Set(["sync", "getDaily", "submitDaily", "getBonus", "submitBonus", "upgrade", "donate"]);
   var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom", "importBonus"]);
   var fail2 = (code, reason) => ({ ok: false, code, reason });
-  var classroomInfo = (d) => ({
-    id: CLASSROOM,
-    name: String(d.name ?? "Math Boss class"),
-    gradeLevel: String(d.gradeLevel ?? "Mixed"),
-    timezone: String(d.timezone ?? "UTC"),
-    status: d.status === "archived" ? "archived" : "active",
-    settings: normalizeSettings(d.settings)
-  });
+  var classroomInfo = (d) => {
+    var _a, _b, _c;
+    return {
+      id: CLASSROOM,
+      name: String((_a = d.name) != null ? _a : "Math Boss class"),
+      gradeLevel: String((_b = d.gradeLevel) != null ? _b : "Mixed"),
+      timezone: String((_c = d.timezone) != null ? _c : "UTC"),
+      status: d.status === "archived" ? "archived" : "active",
+      settings: normalizeSettings(d.settings)
+    };
+  };
   function exact(args, allowed) {
     if (!args || typeof args !== "object" || Array.isArray(args)) throw new ServiceError("invalid-argument", "Malformed request.");
     for (const k of Object.keys(args)) if (!allowed.includes(k)) throw new ServiceError("invalid-argument", `Unexpected field "${k}".`);
     return args;
   }
   function handleCall(deps, name, rawArgs) {
+    var _a;
     try {
       let args = {};
       if (typeof rawArgs === "string" && rawArgs.length > 0) {
@@ -1462,20 +1523,21 @@ var MB = (() => {
     } catch (e) {
       if (e instanceof ServiceError) return fail2(e.code, e.message);
       if (e instanceof SyntaxError) return fail2("invalid-argument", "Malformed request.");
-      deps.log?.(`internal error: ${e instanceof Error ? e.message : String(e)}`);
+      (_a = deps.log) == null ? void 0 : _a.call(deps, `internal error: ${e instanceof Error ? e.message : String(e)}`);
       return fail2("internal", "Something went wrong. Please try again.");
     }
   }
   function dispatch(deps, name, args) {
-    const email = String(deps.identity.activeEmail() ?? "").trim().toLowerCase();
+    var _a, _b, _c;
+    const email = String((_a = deps.identity.activeEmail()) != null ? _a : "").trim().toLowerCase();
     if (!email || !EMAIL.test(email)) {
       throw new ServiceError("unauthenticated", "Sign in with your school Google account to use Math Boss. If you are signed in, ask your teacher to check the school-domain sharing setting.");
     }
     const caller = { uid: email, email };
     const classroom = deps.store.runTransaction((tx) => tx.get(DOC_PATHS.classroom(CLASSROOM)));
     if (!classroom) throw new ServiceError("failed-precondition", "Math Boss has not been set up yet. The teacher must run Setup from the spreadsheet menu.");
-    const effective = String(deps.identity.effectiveEmail() ?? "").trim().toLowerCase();
-    if (!effective || effective !== String(classroom.ownerUid ?? "")) {
+    const effective = String((_b = deps.identity.effectiveEmail()) != null ? _b : "").trim().toLowerCase();
+    if (!effective || effective !== String((_c = classroom.ownerUid) != null ? _c : "")) {
       throw new ServiceError("failed-precondition", 'This web app is not deployed correctly. It must be deployed by the spreadsheet owner with "Execute as: Me".');
     }
     const domains = Array.isArray(classroom.allowedDomains) ? classroom.allowedDomains : [];
@@ -1536,12 +1598,13 @@ var MB = (() => {
     throw new ServiceError("invalid-argument", "Unknown request.");
   }
   function importBonus(deps, caller, a) {
+    var _a;
     if (!deps.bonusImport) throw new ServiceError("failed-precondition", "Question import is not available here.");
     if (typeof a.text !== "string") throw new ServiceError("invalid-argument", "Paste or choose the questions first.");
     if (a.mode !== "append" && a.mode !== "replace") throw new ServiceError("invalid-argument", "Choose add or replace.");
     if (typeof a.commit !== "boolean") throw new ServiceError("invalid-argument", "Malformed request.");
     const r = deps.bonusImport.run(a.text, a.mode, a.commit);
-    if (r.imported) deps.audit?.(caller.uid, "importBonus", `${r.valid} questions, ${a.mode}`);
+    if (r.imported) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "importBonus", `${r.valid} questions, ${a.mode}`);
     return { ok: true, result: r };
   }
   function roster(deps, _args) {
@@ -1551,13 +1614,14 @@ var MB = (() => {
     }));
     const byId = new Map(players);
     const rows = members.map(([uid, m]) => {
+      var _a, _b, _c, _d, _e;
       const p = byId.get(uid);
       return {
         uid,
-        displayName: String(m.displayName ?? uid),
+        displayName: String((_a = m.displayName) != null ? _a : uid),
         status: m.status === "active" ? "active" : "removed",
         addedAt: typeof m.approvedAt === "number" ? m.approvedAt : null,
-        player: p ? { coins: Number(p.coins ?? 0), lifetimeCoins: Number(p.lifetimeCoins ?? 0), upgrades: p.upgrades ?? null, activeThisWeek: !!p.week?.activated } : null
+        player: p ? { coins: Number((_b = p.coins) != null ? _b : 0), lifetimeCoins: Number((_c = p.lifetimeCoins) != null ? _c : 0), upgrades: (_d = p.upgrades) != null ? _d : null, activeThisWeek: !!((_e = p.week) == null ? void 0 : _e.activated) } : null
       };
     }).sort((a, b) => a.displayName.localeCompare(b.displayName));
     return { ok: true, students: rows };
@@ -1569,6 +1633,7 @@ var MB = (() => {
     return name.length >= 2 ? name : "Student";
   }
   function addStudents(deps, caller, domains, a) {
+    var _a;
     const list = a.students;
     if (!Array.isArray(list) || list.length < 1 || list.length > 200) throw new ServiceError("invalid-argument", "Add between 1 and 200 students at a time.");
     const parsed = list.map((s) => {
@@ -1612,16 +1677,17 @@ var MB = (() => {
       }
       return out;
     }, { write: true });
-    deps.audit?.(caller.uid, "addStudents", `${results.filter((r) => r.result === "added").length} added`);
+    (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "addStudents", `${results.filter((r) => r.result === "added").length} added`);
     return { ok: true, results };
   }
   function setStudentStatus(deps, caller, a) {
+    var _a, _b;
     const email = typeof a.email === "string" ? a.email.trim().toLowerCase() : "";
     if (!EMAIL.test(email)) throw new ServiceError("invalid-argument", "Invalid student.");
     if (a.status !== "active" && a.status !== "removed") throw new ServiceError("invalid-argument", "Unknown status.");
     if (a.status === "removed") {
       const r = deps.service.removeStudent(caller, { classroomId: CLASSROOM, studentId: email });
-      deps.audit?.(caller.uid, "removeStudent", email);
+      (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "removeStudent", email);
       return r;
     }
     const now = deps.now();
@@ -1629,14 +1695,15 @@ var MB = (() => {
       const m = tx.get(DOC_PATHS.member(CLASSROOM, email));
       if (!m) return fail2("not-found", "That student is not on the class list.");
       if (m.status === "active") return { ok: true, restored: false };
-      const { removedAt: _a, removedBy: _b, ...rest } = m;
+      const { removedAt: _a2, removedBy: _b2, ...rest } = m;
       tx.set(DOC_PATHS.member(CLASSROOM, email), { ...rest, status: "active", approvedAt: now });
       return { ok: true, restored: true };
     }, { write: true });
-    if (out.ok) deps.audit?.(caller.uid, "restoreStudent", email);
+    if (out.ok) (_b = deps.audit) == null ? void 0 : _b.call(deps, caller.uid, "restoreStudent", email);
     return out;
   }
   function updateClassroom(deps, caller, a) {
+    var _a;
     const out = deps.store.runTransaction((tx) => {
       const cur = tx.get(DOC_PATHS.classroom(CLASSROOM));
       if (!cur) return fail2("not-found", "Classroom not found.");
@@ -1662,7 +1729,7 @@ var MB = (() => {
       tx.set(DOC_PATHS.classroom(CLASSROOM), next);
       return { ok: true, classroom: classroomInfo(next) };
     }, { write: true });
-    if (out.ok) deps.audit?.(caller.uid, "updateClassroom", Object.keys(a).join(","));
+    if (out.ok) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "updateClassroom", Object.keys(a).join(","));
     return out;
   }
 
@@ -1743,14 +1810,15 @@ var MB = (() => {
     return null;
   }
   function parseBonusImport(raw, existingIds = []) {
+    var _a, _b;
     const problems = [];
     const fail3 = (row, message) => ({ questions: [], problems: [...problems, { row, message }] });
     if (typeof raw !== "string" || raw.length > IMPORT_LIMITS.text) return fail3(0, "That file is too large. Import fewer questions at a time.");
     const text = raw.replace(/^﻿/, "");
     if (!text.trim()) return fail3(0, "Nothing to import: paste the questions or choose a file.");
     const firstLine = text.split(/\r?\n/, 1)[0];
-    const tabs = (firstLine.match(/\t/g) ?? []).length;
-    const commas = (firstLine.match(/,/g) ?? []).length;
+    const tabs = ((_a = firstLine.match(/\t/g)) != null ? _a : []).length;
+    const commas = ((_b = firstLine.match(/,/g)) != null ? _b : []).length;
     const table = splitTable(text, tabs > commas ? "	" : ",");
     if (table.length < 2) return fail3(0, "The first row must be a header row (question, choice A, choice B, choice C, choice D, correct, explanation) followed by at least one question.");
     const cols = /* @__PURE__ */ new Map();
@@ -1762,7 +1830,10 @@ var MB = (() => {
       if (!cols.has(need)) return fail3(1, `The header row has no "${need === "prompt" ? "question" : need === "a" || need === "b" ? `choice ${need.toUpperCase()}` : "correct"}" column.`);
     }
     if (table.length - 1 > IMPORT_LIMITS.maxRows) return fail3(0, `At most ${IMPORT_LIMITS.maxRows} questions per import.`);
-    const get = (r, f) => cols.has(f) ? String(r[cols.get(f)] ?? "").trim() : "";
+    const get = (r, f) => {
+      var _a2;
+      return cols.has(f) ? String((_a2 = r[cols.get(f)]) != null ? _a2 : "").trim() : "";
+    };
     const taken = new Set(existingIds);
     const questions = [];
     let auto = 0;
@@ -1809,14 +1880,18 @@ var MB = (() => {
     if (!b.hasSheet(SHEET.bonus)) throw new Error("The BonusBank sheet is missing.");
     const last = b.lastRow(SHEET.bonus);
     const rows = last >= 2 ? b.readRows(SHEET.bonus, 2, last - 1, 8) : [];
-    const questions = rows.filter((r) => String(r[0] ?? "").trim() !== "").map((r) => {
-      const choices = [r[2], r[3], r[4], r[5]].map((c) => String(c ?? "").trim()).filter(Boolean);
+    const questions = rows.filter((r) => {
+      var _a;
+      return String((_a = r[0]) != null ? _a : "").trim() !== "";
+    }).map((r) => {
+      var _a, _b, _c;
+      const choices = [r[2], r[3], r[4], r[5]].map((c) => String(c != null ? c : "").trim()).filter(Boolean);
       return {
         id: String(r[0]).trim(),
-        prompt: String(r[1] ?? "").trim(),
+        prompt: String((_a = r[1]) != null ? _a : "").trim(),
         choices,
-        correct: LETTERS2.indexOf(String(r[6] ?? "").trim().toUpperCase()),
-        explanation: String(r[7] ?? "").trim()
+        correct: LETTERS2.indexOf(String((_b = r[6]) != null ? _b : "").trim().toUpperCase()),
+        explanation: String((_c = r[7]) != null ? _c : "").trim()
       };
     });
     return validateBonusBank({ questions });
@@ -1841,7 +1916,10 @@ var MB = (() => {
       }
     }
   };
-  var toRow = (q) => [q.id, q.prompt, q.choices[0] ?? "", q.choices[1] ?? "", q.choices[2] ?? "", q.choices[3] ?? "", LETTERS2[q.correct], q.explanation];
+  var toRow = (q) => {
+    var _a, _b, _c, _d;
+    return [q.id, q.prompt, (_a = q.choices[0]) != null ? _a : "", (_b = q.choices[1]) != null ? _b : "", (_c = q.choices[2]) != null ? _c : "", (_d = q.choices[3]) != null ? _d : "", LETTERS2[q.correct], q.explanation];
+  };
   var BonusImporter = class {
     constructor(backend, locker, invalidate) {
       this.backend = backend;
@@ -1851,7 +1929,7 @@ var MB = (() => {
     existing() {
       try {
         return readBonusSheet(this.backend);
-      } catch {
+      } catch (e) {
         return [];
       }
     }
@@ -1892,10 +1970,11 @@ var MB = (() => {
   // apps-script/src/sheets/tables.ts
   var CLASSROOM_ID = "main";
   function route(path2) {
+    var _a;
     const m = /^classrooms\/([^/]+)(?:\/(.*))?$/.exec(path2);
     if (m) {
       if (m[1] !== CLASSROOM_ID) return null;
-      const rest = m[2] ?? "";
+      const rest = (_a = m[2]) != null ? _a : "";
       if (rest === "") return { table: "classroom", key: CLASSROOM_ID };
       if (rest === "battle/campaign") return { table: "campaign", key: "campaign" };
       if (rest === "serverOnly/secrets") return { table: "secrets", key: "secrets" };
@@ -1938,7 +2017,10 @@ var MB = (() => {
         if (str(r[5])) doc.removedBy = str(r[5]);
         return doc;
       },
-      encode: (key, d) => [key, safeCell(String(d.displayName ?? "")), String(d.status ?? "active"), iso(d.approvedAt), iso(d.removedAt), safeCell(String(d.removedBy ?? ""))]
+      encode: (key, d) => {
+        var _a, _b, _c;
+        return [key, safeCell(String((_a = d.displayName) != null ? _a : "")), String((_b = d.status) != null ? _b : "active"), iso(d.approvedAt), iso(d.removedAt), safeCell(String((_c = d.removedBy) != null ? _c : ""))];
+      }
     },
     player: {
       sheet: SHEET.players,
@@ -1949,11 +2031,14 @@ var MB = (() => {
         try {
           const d = JSON.parse(raw);
           return d && typeof d === "object" ? d : void 0;
-        } catch {
+        } catch (e) {
           return void 0;
         }
       },
-      encode: (key, d) => [key, json(d), safeCell(String(d.nickname ?? "")), Number(d.coins ?? 0), Number(d.lifetimeCoins ?? 0), (/* @__PURE__ */ new Date()).toISOString()]
+      encode: (key, d) => {
+        var _a, _b, _c;
+        return [key, json(d), safeCell(String((_a = d.nickname) != null ? _a : "")), Number((_b = d.coins) != null ? _b : 0), Number((_c = d.lifetimeCoins) != null ? _c : 0), (/* @__PURE__ */ new Date()).toISOString()];
+      }
     },
     campaign: {
       sheet: SHEET.campaign,
@@ -1963,7 +2048,7 @@ var MB = (() => {
         if (!raw) return void 0;
         try {
           return JSON.parse(raw);
-        } catch {
+        } catch (e) {
           return void 0;
         }
       },
@@ -1977,7 +2062,10 @@ var MB = (() => {
         if (!email) return void 0;
         return { email, name: str(r[1]), status: str(r[2]).toLowerCase() === "active" ? "active" : "inactive" };
       },
-      encode: (key, d) => [key, safeCell(String(d.name ?? "")), String(d.status ?? "active")]
+      encode: (key, d) => {
+        var _a, _b;
+        return [key, safeCell(String((_a = d.name) != null ? _a : "")), String((_b = d.status) != null ? _b : "active")];
+      }
     }
   };
   var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt"];
@@ -1988,7 +2076,7 @@ var MB = (() => {
     let settings = {};
     try {
       settings = JSON.parse(kv.get("gameSettings") || "{}");
-    } catch {
+    } catch (e) {
       settings = {};
     }
     return {
@@ -2003,12 +2091,13 @@ var MB = (() => {
     };
   }
   function classroomToSettingRows(d) {
+    var _a, _b, _c, _d;
     return [
-      ["className", safeCell(String(d.name ?? ""))],
-      ["gradeLevel", String(d.gradeLevel ?? "Mixed")],
-      ["timeZone", String(d.timezone ?? "UTC")],
+      ["className", safeCell(String((_a = d.name) != null ? _a : ""))],
+      ["gradeLevel", String((_b = d.gradeLevel) != null ? _b : "Mixed")],
+      ["timeZone", String((_c = d.timezone) != null ? _c : "UTC")],
       ["classStatus", d.status === "archived" ? "archived" : "active"],
-      ["gameSettings", json(d.settings ?? {})]
+      ["gameSettings", json((_d = d.settings) != null ? _d : {})]
     ];
   }
 
@@ -2025,9 +2114,10 @@ var MB = (() => {
       this.stats = { sheetReads: 0, sheetWrites: 0, lockedRuns: 0, unlockedRuns: 0, cacheHits: 0, cacheMisses: 0 };
       // ------------------------------------------------------------------ cache (every call is best effort)
       this.verCache = null;
-      this.lockWaitMs = opts.lockWaitMs ?? 2e4;
-      this.configTtl = opts.configTtl ?? 120;
-      this.stateTtl = opts.stateTtl ?? 3600;
+      var _a, _b, _c;
+      this.lockWaitMs = (_a = opts.lockWaitMs) != null ? _a : 2e4;
+      this.configTtl = (_b = opts.configTtl) != null ? _b : 120;
+      this.stateTtl = (_c = opts.stateTtl) != null ? _c : 3600;
     }
     runTransaction(fn, opts = {}) {
       if (!opts.write) {
@@ -2065,7 +2155,7 @@ var MB = (() => {
           v = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`;
           this.cache.put(VER_KEY, v, 21600);
         }
-      } catch {
+      } catch (e) {
         v = "nocache";
       }
       return this.verCache = v;
@@ -2078,24 +2168,24 @@ var MB = (() => {
         const v = this.cache.get(this.k(name));
         this.stats[v === null ? "cacheMisses" : "cacheHits"] += 1;
         return v;
-      } catch {
+      } catch (e) {
         return null;
       }
     }
     cachePut(name, value, ttl) {
       try {
         if (value.length < 9e4) this.cache.put(this.k(name), value, ttl);
-      } catch {
+      } catch (e) {
       }
     }
     cacheDrop(names) {
       try {
         this.cache.removeAll(names.map((n) => this.k(n)));
-      } catch {
+      } catch (e) {
         try {
           this.cache.put(VER_KEY, `x${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`, 21600);
           this.verCache = null;
-        } catch {
+        } catch (e2) {
         }
       }
     }
@@ -2103,7 +2193,7 @@ var MB = (() => {
     invalidateAll() {
       try {
         this.cache.put(VER_KEY, `i${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`, 21600);
-      } catch {
+      } catch (e) {
       }
       this.verCache = null;
     }
@@ -2114,6 +2204,7 @@ var MB = (() => {
     }
     /** Row number of `key` in a keyed table (2-based, row 1 is the header), or 0 if absent. The cached index is verified on use. */
     findRow(table, key, fresh) {
+      var _a, _b;
       const spec = KEYED[table];
       const idxName = `idx.${table}`;
       if (!fresh) {
@@ -2123,9 +2214,9 @@ var MB = (() => {
             const row = JSON.parse(raw)[key];
             if (row) {
               const cells = this.rows(spec.sheet, row, 1, 1)[0];
-              if (cells && String(cells[0] ?? "").trim().toLowerCase() === key) return row;
+              if (cells && String((_a = cells[0]) != null ? _a : "").trim().toLowerCase() === key) return row;
             }
-          } catch {
+          } catch (e) {
           }
         }
       }
@@ -2134,13 +2225,15 @@ var MB = (() => {
       const keys = last >= 2 ? this.rows(spec.sheet, 2, last - 1, 1) : [];
       const index = {};
       keys.forEach((r, i) => {
-        const k = String(r[0] ?? "").trim().toLowerCase();
+        var _a2;
+        const k = String((_a2 = r[0]) != null ? _a2 : "").trim().toLowerCase();
         if (k && !index[k]) index[k] = i + 2;
       });
       this.cachePut(idxName, JSON.stringify(index), 3600);
-      return index[key] ?? 0;
+      return (_b = index[key]) != null ? _b : 0;
     }
     readKeyed(table, key, fresh) {
+      var _a;
       const spec = KEYED[table];
       if (table === "campaign") {
         const row2 = this.rows(spec.sheet, 2, 1, spec.cols)[0];
@@ -2149,16 +2242,17 @@ var MB = (() => {
       const at = this.findRow(table, key, fresh);
       if (!at) return void 0;
       const row = this.rows(spec.sheet, at, 1, spec.cols)[0];
-      return row && String(row[0] ?? "").trim().toLowerCase() === key ? spec.decode(row) : void 0;
+      return row && String((_a = row[0]) != null ? _a : "").trim().toLowerCase() === key ? spec.decode(row) : void 0;
     }
     readAllKeyed(table) {
+      var _a;
       const spec = KEYED[table];
       this.stats.sheetReads += 1;
       const last = this.backend.lastRow(spec.sheet);
       const out = [];
       const seen = /* @__PURE__ */ new Set();
       for (const r of last >= 2 ? this.rows(spec.sheet, 2, last - 1, spec.cols) : []) {
-        const key = String(r[0] ?? "").trim().toLowerCase();
+        const key = String((_a = r[0]) != null ? _a : "").trim().toLowerCase();
         if (!key || seen.has(key)) continue;
         const d = spec.decode(r);
         if (d) {
@@ -2174,11 +2268,12 @@ var MB = (() => {
       return settingsToClassroom(last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : []);
     }
     readSecrets() {
+      var _a;
       this.stats.sheetReads += 1;
       const last = this.backend.lastRow(SHEET.secrets);
       const out = {};
       for (const r of last >= 2 ? this.rows(SHEET.secrets, 2, last - 1, 2) : []) {
-        const k = String(r[0] ?? "").trim();
+        const k = String((_a = r[0]) != null ? _a : "").trim();
         if (k) out[k] = typeof r[1] === "string" ? r[1].trim() : r[1];
       }
       return Object.keys(out).length ? out : void 0;
@@ -2231,7 +2326,10 @@ var MB = (() => {
         if (doc === null) throw new ServiceError("failed-precondition", "Records are never deleted in this edition.");
         todo.push({ r, doc });
       }
-      todo.sort((a, b) => (ORDER[a.r.table] ?? 5) - (ORDER[b.r.table] ?? 5));
+      todo.sort((a, b) => {
+        var _a, _b;
+        return ((_a = ORDER[a.r.table]) != null ? _a : 5) - ((_b = ORDER[b.r.table]) != null ? _b : 5);
+      });
       const touched = [...todo.map((t) => `${t.r.table}.${t.r.key}`), "teachers.all"];
       try {
         for (const { r, doc } of todo) this.writeDoc(r, doc);
@@ -2274,7 +2372,10 @@ var MB = (() => {
       const existing = last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : [];
       const add = [];
       for (const [k, v] of pairs) {
-        const i = existing.findIndex((row) => String(row[0] ?? "").trim() === k);
+        const i = existing.findIndex((row) => {
+          var _a;
+          return String((_a = row[0]) != null ? _a : "").trim() === k;
+        });
         this.stats.sheetWrites += 1;
         if (i >= 0) this.backend.writeRows(SHEET.settings, i + 2, [[k, v]]);
         else add.push([k, v]);
@@ -2285,7 +2386,10 @@ var MB = (() => {
       const last = this.backend.lastRow(SHEET.secrets);
       const existing = last >= 2 ? this.rows(SHEET.secrets, 2, last - 1, 2) : [];
       for (const [k, v] of Object.entries(doc)) {
-        const i = existing.findIndex((row) => String(row[0] ?? "").trim() === k);
+        const i = existing.findIndex((row) => {
+          var _a;
+          return String((_a = row[0]) != null ? _a : "").trim() === k;
+        });
         this.stats.sheetWrites += 1;
         if (i >= 0) this.backend.writeRows(SHEET.secrets, i + 2, [[k, String(v)]]);
         else this.backend.appendRows(SHEET.secrets, [[k, String(v)]]);
@@ -2348,7 +2452,7 @@ var MB = (() => {
   var SetupError = class extends Error {
   };
   var CONSUMER = /* @__PURE__ */ new Set(["gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com"]);
-  var norm2 = (v) => String(v ?? "").trim();
+  var norm2 = (v) => String(v != null ? v : "").trim();
   function ensureSheet(env, name, report, opts = {}) {
     const b = env.backend;
     const isNew = !b.hasSheet(name);
@@ -2470,7 +2574,7 @@ var MB = (() => {
         if (force !== void 0) b.writeRows(SHEET.settings, at + 2, [[k, safeCell(force)]]);
         else if (norm2(rows[at][1]) === "" && k !== "allowedDomains") b.writeRows(SHEET.settings, at + 2, [[k, safeCell(defaults[k])]]);
       } else {
-        add.push([k, safeCell(force ?? defaults[k])]);
+        add.push([k, safeCell(force != null ? force : defaults[k])]);
       }
     }
     if (add.length) {
@@ -2505,7 +2609,7 @@ var MB = (() => {
         add(name, false, e instanceof Error ? e.message : String(e));
       }
     };
-    guard("BigInt (exact upgrade prices)", () => {
+    guard("Exact upgrade prices", () => {
       const c = upgradeCost("damage", 10);
       if (c !== 41) throw new Error(`expected 41, got ${c}`);
       return "upgrade price math is exact";
@@ -2517,9 +2621,10 @@ var MB = (() => {
       return "week and day boundaries are computed correctly";
     });
     guard("Class time zone", () => {
+      var _a;
       const last = env.backend.lastRow(SHEET.settings);
       const rows = last >= 2 ? env.backend.readRows(SHEET.settings, 2, last - 1, 2) : [];
-      const tz = norm2(rows.find((r) => norm2(r[0]) === "timeZone")?.[1]);
+      const tz = norm2((_a = rows.find((r) => norm2(r[0]) === "timeZone")) == null ? void 0 : _a[1]);
       if (!tz || !env.validateTimeZone(tz)) throw new Error(`"${tz}" is not a valid time zone`);
       return tz;
     });
@@ -2593,7 +2698,7 @@ var MB = (() => {
       this.sh(name).getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
     }
     getHeader(name, width) {
-      return this.sh(name).getRange(1, 1, 1, width).getValues()[0].map((v) => String(v ?? ""));
+      return this.sh(name).getRange(1, 1, 1, width).getValues()[0].map((v) => String(v != null ? v : ""));
     }
     hideSheet(name) {
       const s = this.sh(name);
@@ -2607,7 +2712,7 @@ var MB = (() => {
       try {
         p.removeEditors(p.getEditors());
         if (p.canDomainEdit()) p.setDomainEdit(false);
-      } catch {
+      } catch (e) {
       }
     }
     freezeHeader(name) {
@@ -2626,7 +2731,7 @@ var MB = (() => {
       const lock = LockService.getScriptLock();
       try {
         lock.waitLock(waitMs);
-      } catch {
+      } catch (e) {
         throw new LockTimeoutError();
       }
       return () => lock.releaseLock();
@@ -2654,7 +2759,7 @@ var MB = (() => {
       try {
         const abbr = String(Utilities.formatDate(/* @__PURE__ */ new Date(0), tz, "z"));
         return abbr !== "GMT" || GMT_LIKE.test(tz);
-      } catch {
+      } catch (e) {
         return false;
       }
     }
@@ -2678,7 +2783,7 @@ var MB = (() => {
     let ss = null;
     try {
       ss = SpreadsheetApp.getActiveSpreadsheet();
-    } catch {
+    } catch (e) {
       ss = null;
     }
     if (ss) return ss;
@@ -2689,14 +2794,14 @@ var MB = (() => {
   var activeEmail = () => {
     try {
       return String(Session.getActiveUser().getEmail() || "");
-    } catch {
+    } catch (e) {
       return "";
     }
   };
   var effectiveEmail = () => {
     try {
       return String(Session.getEffectiveUser().getEmail() || "");
-    } catch {
+    } catch (e) {
       return "";
     }
   };
@@ -2722,7 +2827,7 @@ var MB = (() => {
       audit: (who, action, detail) => {
         try {
           backend.appendRows(SHEET.audit, [[(/* @__PURE__ */ new Date()).toISOString(), who, action, String(detail).slice(0, 500)]]);
-        } catch {
+        } catch (e) {
         }
       }
     };
@@ -2753,7 +2858,7 @@ var MB = (() => {
     const text = lines.join("\n");
     try {
       SpreadsheetApp.getUi().alert(title, text, SpreadsheetApp.getUi().ButtonSet.OK);
-    } catch {
+    } catch (e) {
     }
     Logger.log(`${title}
 ${text}`);
@@ -2792,7 +2897,7 @@ ${text}`);
     onOpen() {
       try {
         SpreadsheetApp.getUi().createMenu("Math Boss").addItem("1. Set up or repair", "mbSetup").addItem("2. Check my setup", "mbCheck").addItem("Speed test", "mbBenchmark").addToUi();
-      } catch {
+      } catch (e) {
       }
     },
     mbSetup() {
@@ -2802,7 +2907,7 @@ ${text}`);
         const report = runSetup(env);
         try {
           PropertiesService.getScriptProperties().setProperty(SHEET_ID_PROP, env.backend.spreadsheetId());
-        } catch {
+        } catch (e) {
         }
         return say("Math Boss is set up", reportLines(report));
       } catch (e) {

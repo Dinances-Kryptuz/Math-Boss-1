@@ -36,7 +36,7 @@ const bundle = await esbuild({
   write: false,
   format: 'iife',
   globalName: 'MB',
-  target: 'es2020',
+  target: 'es2018',
   platform: 'neutral',
   mainFields: ['module', 'main'],
   plugins: [desync],

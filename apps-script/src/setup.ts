@@ -237,7 +237,7 @@ export async function runSelfTest(env: SetupEnv, locker: Locker): Promise<Check[
       add(name, false, e instanceof Error ? e.message : String(e));
     }
   };
-  guard('BigInt (exact upgrade prices)', () => {
+  guard('Exact upgrade prices', () => {
     const c = upgradeCost('damage', 10);
     if (c !== 41) throw new Error(`expected 41, got ${c}`);
     return 'upgrade price math is exact';

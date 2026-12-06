@@ -1,4 +1,5 @@
 import { PROJECT_DEFS, PROJECT_KEYS, REFERENCE_CLASS_SIZE, TUNING } from './constants';
+import { ceilScaled } from './exact';
 import { castleMaxHp, checkBreachRecovery, getStudent, log } from './core';
 import type { GameState, ProjectKey, ProjectState, Result } from './types';
 
@@ -8,9 +9,7 @@ export const freshProjects = (): Record<ProjectKey, ProjectState> =>
 /** Base cost scales with class size (relative to the 25-student reference) and grows x1.5 per repeat purchase. */
 export function projectCost(key: ProjectKey, level: number, classSize: number): number {
   const [n, m] = TUNING.projectRepeatGrowth;
-  const num = BigInt(PROJECT_DEFS[key].baseCost) * BigInt(classSize) * BigInt(n) ** BigInt(level);
-  const den = BigInt(REFERENCE_CLASS_SIZE) * BigInt(m) ** BigInt(level);
-  return Math.max(1, Number((num + den - 1n) / den));
+  return Math.max(1, ceilScaled(PROJECT_DEFS[key].baseCost * classSize, n, level, REFERENCE_CLASS_SIZE, m));
 }
 
 export const currentProjectCost = (s: GameState, key: ProjectKey): number =>

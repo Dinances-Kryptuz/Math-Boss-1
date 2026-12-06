@@ -1,4 +1,5 @@
 import { UPGRADE_DEFS, UPGRADE_KEYS } from './constants';
+import { ceilScaled } from './exact';
 import type { Student, UpgradeKey, Upgrades } from './types';
 
 export const emptyUpgrades = (): Upgrades => ({ damage: 0, speed: 0, critChance: 0, critDamage: 0 });
@@ -7,9 +8,7 @@ export const emptyUpgrades = (): Upgrades => ({ damage: 0, speed: 0, critChance:
 export function upgradeCost(key: UpgradeKey, level: number): number {
   const d = UPGRADE_DEFS[key];
   const [n, m] = d.growth;
-  const num = BigInt(d.baseCost) * BigInt(n) ** BigInt(level);
-  const den = BigInt(m) ** BigInt(level);
-  return Number((num + den - 1n) / den);
+  return ceilScaled(d.baseCost, n, level, 1, m);
 }
 
 export function isMaxed(u: Upgrades, key: UpgradeKey): boolean {

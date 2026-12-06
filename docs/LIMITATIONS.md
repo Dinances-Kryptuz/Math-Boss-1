@@ -6,7 +6,7 @@ Authorization (teacher/student/outsider/no-identity/look-alike domain), duplicat
 ## Needs a real deployment (not verified)
 1. Identity matrix: same-domain student, teacher, outside Google account, signed-out, other-domain Workspace user, against a real "Anyone within domain" deployment.
 2. Lock throughput: each mutation does about 2 sheet reads and 2 writes under one script-wide lock, roughly 2–3 saves per second class-wide. May be tight for ~35 students answering at once. Run **Math Boss > Speed test** and watch for "busy, retry" responses. Retries are safe (no duplicate rewards).
-3. V8 features: BigInt and time-zone math are self-tested by setup, but only the real runtime confirms them.
+3. V8 features: the build targets ES2018 and avoids BigInt (Apps Script rejected a BigInt literal at deploy time). Time-zone math is self-tested by setup, but only the real runtime confirms it.
 4. **Make a copy** behaviour: whether the bound script, menu and hidden sheets copy intact. Setup refuses to run on a copy that already holds data.
 5. Trigger authorization and behaviour (time-driven tick, edit trigger).
 

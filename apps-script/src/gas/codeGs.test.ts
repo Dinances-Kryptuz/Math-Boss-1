@@ -210,7 +210,7 @@ describe('Code.gs running against mocked Apps Script', () => {
     const b = ready(1);
     b.mock.ui.alerts.length = 0;
     const check = b.gs.mbCheck();
-    assert.match(check, /OK .*BigInt/);
+    assert.match(check, /OK .*Exact upgrade prices/);
     assert.ok(!/FAIL/.test(check), check);
     assert.match(b.gs.mbBenchmark(), /ms/);
     assert.ok(!b.mock.sheets.has('_bench') && !b.mock.sheets.has('_selftest'));
@@ -229,5 +229,16 @@ describe('Code.gs running against mocked Apps Script', () => {
     b.mock.sheets.set('Sheet1', b.mock.sheets.get('Sheet1') ?? ({ name: 'Sheet1', values: [], getLastRow: () => 0 } as never));
     const r = b.call(OWNER, 'whoAmI');
     assert.equal(r.ok, false);
+  });
+});
+
+describe('syntax the Apps Script editor must be able to parse', () => {
+  it('Code.gs has no BigInt and no ES2019+ operators (a BigInt literal was rejected by the real editor as "Unexpected token ILLEGAL")', () => {
+    const stripped = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\[\s\S])*`/g, '""');
+    assert.ok(!/BigInt/.test(stripped), 'BigInt');
+    assert.ok(!/(?<![\w$.])\d+n\b/.test(stripped), 'BigInt literal');
+    assert.ok(!/\?\?/.test(stripped), 'nullish coalescing');
+    assert.ok(!/\?\.(?!\d)/.test(stripped), 'optional chaining');
+    assert.ok(!/\bimport\s*\(|\bimport\.meta/.test(stripped), 'dynamic import');
   });
 });
