@@ -20,8 +20,9 @@ declare const Logger: any;
 
 const SHEET_ID_PROP = 'MB_SPREADSHEET_ID';
 
-function openSpreadsheet(): any {
-  // A bound script finds its spreadsheet directly; the saved id is the fallback for web app executions.
+function openSpreadsheet(createIfMissing = false): any {
+  // A script created from a sheet (Extensions > Apps Script) is bound to it and finds it directly. A standalone script (made at
+  // script.google.com) has no active spreadsheet: it uses the id saved by setup, and setup creates the spreadsheet on first run.
   let ss: any = null;
   try {
     ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -30,8 +31,11 @@ function openSpreadsheet(): any {
   }
   if (ss) return ss;
   const id = PropertiesService.getScriptProperties().getProperty(SHEET_ID_PROP);
-  if (!id) throw new Error('Math Boss is not set up: run Math Boss > Set up from the spreadsheet menu.');
-  return SpreadsheetApp.openById(id);
+  if (id) return SpreadsheetApp.openById(id);
+  if (!createIfMissing) throw new Error('Math Boss is not set up yet: in the script editor choose mbSetup in the function list and click Run (or use Math Boss > 1. Set up or repair in the spreadsheet).');
+  const made = SpreadsheetApp.create('Math Boss class');
+  PropertiesService.getScriptProperties().setProperty(SHEET_ID_PROP, made.getId());
+  return made;
 }
 
 const activeEmail = (): string => {
@@ -79,9 +83,9 @@ function build() {
   return { backend, store, service, deps };
 }
 
-function setupEnv(): SetupEnv & { store: SheetsDocStore } {
+function setupEnv(createIfMissing = false): SetupEnv & { store: SheetsDocStore } {
   setZoneBackend(gasZone);
-  const backend = new GasBackend(openSpreadsheet());
+  const backend = new GasBackend(openSpreadsheet(createIfMissing));
   const store = new SheetsDocStore(backend, new GasLocker(), new GasCache());
   return {
     store,
@@ -166,7 +170,7 @@ export const MB = {
 
   mbSetup(): string {
     ownerOnly();
-    const env = setupEnv();
+    const env = setupEnv(true);
     try {
       const report = runSetup(env);
       try {
@@ -174,7 +178,7 @@ export const MB = {
       } catch {
         /* optional fallback */
       }
-      return say('Math Boss is set up', reportLines(report));
+      return say('Math Boss is set up', [`Class spreadsheet (open this to see your data): https://docs.google.com/spreadsheets/d/${env.backend.spreadsheetId()}`, ...reportLines(report)]);
     } catch (e) {
       return say('Setup stopped', [e instanceof Error ? e.message : String(e)]);
     }

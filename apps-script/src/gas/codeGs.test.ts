@@ -242,3 +242,23 @@ describe('syntax the Apps Script editor must be able to parse', () => {
     assert.ok(!/\bimport\s*\(|\bimport\.meta/.test(stripped), 'dynamic import');
   });
 });
+
+describe('a standalone script made at script.google.com (not opened from a sheet)', () => {
+  it('Set up creates the spreadsheet once, remembers it, and the web app then works against it', () => {
+    const mock = makeMockGas({ owner: OWNER, now: MON, standalone: true });
+    const gs = loadCodeGs(code, mock);
+    assert.throws(() => gs.mbCall('whoAmI', '{}'), /not set up|mbSetup/i);
+    const first = gs.mbSetup();
+    assert.match(first, /docs\.google\.com\/spreadsheets\/d\/mock-sheet-id/);
+    assert.equal(mock.created.count, 1);
+    assert.equal(mock.properties.get('MB_SPREADSHEET_ID'), 'mock-sheet-id');
+    const snap = JSON.stringify([...mock.sheets].map(([n, s]) => [n, s.values]));
+    gs.mbSetup();
+    assert.equal(mock.created.count, 1, 'running setup again does not create a second spreadsheet');
+    assert.equal(JSON.stringify([...mock.sheets].map(([n, s]) => [n, s.values])), snap);
+    assert.equal(mock.triggers.length, 2);
+    mock.session.active = OWNER;
+    const who = JSON.parse(gs.mbCall('whoAmI', '{}'));
+    assert.ok(who.ok && who.role === 'teacher');
+  });
+});

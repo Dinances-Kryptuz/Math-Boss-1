@@ -96,9 +96,11 @@ export interface MockGas {
   logs: string[];
   sheetTz: { value: string };
   spreadsheetId: string;
+  /** Spreadsheets created by SpreadsheetApp.create (standalone scripts). */
+  created: { count: number };
 }
 
-export function makeMockGas(opts: { owner: string; spreadsheetId?: string; now?: number }): MockGas {
+export function makeMockGas(opts: { owner: string; spreadsheetId?: string; now?: number; standalone?: boolean }): MockGas {
   const sheets = new Map<string, MockSheet>();
   const session = { active: opts.owner, effective: opts.owner, scriptTz: 'America/New_York' };
   const lock = { heldByOther: false, acquisitions: 0 };
@@ -109,12 +111,14 @@ export function makeMockGas(opts: { owner: string; spreadsheetId?: string; now?:
   const html = { loaded: [] as string[], title: '' };
   const clock = { now: opts.now ?? Date.now() };
   const logs: string[] = [];
+  const created = { count: 0 };
   const sheetTz = { value: 'America/New_York' };
   const spreadsheetId = opts.spreadsheetId ?? 'mock-sheet-id';
   let n = 0;
 
   const ss = {
     getId: () => spreadsheetId,
+    getUrl: () => `https://docs.google.com/spreadsheets/d/${spreadsheetId}`,
     getSheetByName: (name: string) => sheets.get(name) ?? null,
     insertSheet: (name: string) => {
       const s = new MockSheet(name);
@@ -158,7 +162,12 @@ export function makeMockGas(opts: { owner: string; spreadsheetId?: string; now?:
     Logger: { log: (m: string) => logs.push(String(m)) },
     SpreadsheetApp: {
       ProtectionType: { SHEET: 'SHEET' },
-      getActiveSpreadsheet: () => ss,
+      // A standalone script (made at script.google.com) has no active spreadsheet: Apps Script returns null.
+      getActiveSpreadsheet: () => (opts.standalone ? null : ss),
+      create: () => {
+        created.count += 1;
+        return ss;
+      },
       openById: (id: string) => {
         if (id !== spreadsheetId) throw new Error('No spreadsheet with that id');
         return ss;
@@ -238,7 +247,7 @@ export function makeMockGas(opts: { owner: string; spreadsheetId?: string; now?:
       }
     },
   };
-  return { globals, sheets, session, lock, cache, triggers, properties, ui, html, clock, logs, sheetTz, spreadsheetId };
+  return { globals, sheets, session, lock, cache, triggers, properties, ui, html, clock, logs, sheetTz, spreadsheetId, created };
 }
 
 /** Runs Code.gs in a fresh V8 context holding only the mocked globals (no require, no process, no Node APIs). */

@@ -4,6 +4,8 @@ You need a school Google Workspace account. Personal Gmail is not supported.
 
 Everything happens in **one Google Sheet**. The script is attached to that sheet, and the sheet holds all of your class's data. "The sheet" below always means this spreadsheet.
 
+> **Already made the script at script.google.com instead of from a sheet?** That works too. Paste the three files into it (Part 1, steps 3 to 6), then skip to **Part 2B** below. You do not need to start over.
+
 ## Part 1. Put the code into a new sheet
 
 1. Go to https://sheets.google.com and create a **Blank** spreadsheet. Name it for your class, for example "Math Boss - Room 12". Keep this browser tab open: this is "the sheet".
@@ -24,6 +26,17 @@ Everything happens in **one Google Sheet**. The script is attached to that sheet
    - **allowedDomains**: your school's email domain, for example `myschool.org`. It is filled in from your own address.
    Change a value, then run **Math Boss > 1. Set up or repair** again. It is safe to repeat and never erases data.
 4. Optional: **Math Boss > 2. Check my setup** tests that everything works.
+
+## Part 2B. If the script is NOT attached to a sheet (made at script.google.com)
+
+A script made at script.google.com has no spreadsheet yet and no **Math Boss** menu. Setup creates the spreadsheet for you:
+
+1. In the script editor, open `Code.gs`. In the toolbar, pick **`mbSetup`** in the function drop-down (next to Run) and click **Run**.
+2. Authorize when asked: choose your account, **Advanced > Go to (project name) (unsafe) > Allow**. Then pick `mbSetup` and click **Run** again if it stopped after authorizing.
+3. Open **Execution log** (bottom of the editor). It prints a line `Class spreadsheet (open this to see your data): https://docs.google.com/spreadsheets/...`. Open that link. It is a new spreadsheet in your Google Drive called "Math Boss class".
+4. In that spreadsheet's **Settings** tab check **className**, **timeZone** and **allowedDomains** (see Part 2, step 3). If you change anything, run `mbSetup` again from the editor. It is safe to repeat and never creates a second spreadsheet.
+5. The checks are also run from the editor: pick `mbCheck` and Run.
+6. Continue with Part 3.
 
 ## Part 3. Publish it for students
 
