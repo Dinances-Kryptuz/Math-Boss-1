@@ -48,6 +48,18 @@ A script made at script.google.com has no spreadsheet yet and no **Math Boss** m
 6. In the **Students** tab, paste school email addresses, one per line, and click **Add to class**.
 7. Send students the same URL. They sign in with their school Google account. Only emails on your list get in.
 
+## Testing with any Google account (temporary "open testing" mode)
+
+To try the game with personal Gmail accounts or friends before you have a school deployment:
+
+1. In the spreadsheet's **Settings** tab, change **openTesting** from `FALSE` to `TRUE`. (If you do not see that row, run setup again: `mbSetup` or **Math Boss > 1. Set up or repair**.)
+2. Deploy the web app (Part 3) with **Who has access: Anyone**. Do not pick "Anyone within domain".
+3. Share the link. Anyone who opens it joins as a student automatically. Google often does not tell the script who a visitor is on this setting, so those visitors are given a random **guest** identity stored in their browser. Clearing browser data makes a new guest.
+4. You, the owner, are still the teacher. If you see the student view instead, tell me: it means Google did not identify you either.
+5. A yellow banner on every page reminds you the mode is on.
+
+What this mode does and does not do: guests can never be teachers or reach any teacher page, and a removed tester stays removed. But nothing proves who a guest is, so use **fake names and data only**, and set **openTesting back to `FALSE`** before real students use it. The class is capped at 200 players.
+
 ## Part 4. Your own Bonus Questions
 
 The sheet starts with PUBLIC sample Bonus Questions. In the web app open **Import questions**, download the template, fill it in, paste it in, click **Check**, then **Import** (choose *Replace* to swap out the samples).

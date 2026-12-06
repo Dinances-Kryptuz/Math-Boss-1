@@ -16,6 +16,8 @@ export interface Classroom {
   timezone: string;
   status: 'active' | 'archived';
   settings: ClassroomSettings;
+  /** TEST MODE: anyone with the link can join. Shown as a warning banner. */
+  openTesting?: boolean;
 }
 
 export type Role = 'teacher' | 'student' | 'none';

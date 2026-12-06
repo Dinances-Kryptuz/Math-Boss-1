@@ -52,6 +52,8 @@ export interface ClassroomInfo {
   timezone: string;
   status: string;
   settings: ReturnType<typeof normalizeSettings>;
+  /** TEST MODE flag, so the page can show a warning banner. */
+  openTesting: boolean;
 }
 
 const classroomInfo = (d: Doc): ClassroomInfo => ({
@@ -61,6 +63,7 @@ const classroomInfo = (d: Doc): ClassroomInfo => ({
   timezone: String(d.timezone ?? 'UTC'),
   status: d.status === 'archived' ? 'archived' : 'active',
   settings: normalizeSettings(d.settings),
+  openTesting: d.openTesting === true,
 });
 
 function exact(args: unknown, allowed: string[]): Json {
@@ -69,14 +72,14 @@ function exact(args: unknown, allowed: string[]): Json {
   return args as Json;
 }
 
-export async function handleCall(deps: AppDeps, name: string, rawArgs: string): Promise<Json> {
+export async function handleCall(deps: AppDeps, name: string, rawArgs: string, guestId = ''): Promise<Json> {
   try {
     let args: unknown = {};
     if (typeof rawArgs === 'string' && rawArgs.length > 0) {
       if (rawArgs.length > 60_000) throw new ServiceError('invalid-argument', 'Request too large.');
       args = JSON.parse(rawArgs);
     }
-    return (await dispatch(deps, String(name), args)) as Json;
+    return (await dispatch(deps, String(name), args, guestId)) as Json;
   } catch (e) {
     if (e instanceof ServiceError) return fail(e.code, e.message);
     if (e instanceof SyntaxError) return fail('invalid-argument', 'Malformed request.');
@@ -85,16 +88,27 @@ export async function handleCall(deps: AppDeps, name: string, rawArgs: string): 
   }
 }
 
-async function dispatch(deps: AppDeps, name: string, args: unknown): Promise<Json> {
-  // 1. Who is calling? Only the server-resolved Google account counts.
-  const email = String(deps.identity.activeEmail() ?? '').trim().toLowerCase();
+const GUEST_ID = /^[a-f0-9]{24,48}$/;
+
+async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: string): Promise<Json> {
+  // The visitor's identity is read first and synchronously (one value per request).
+  let email = String(deps.identity.activeEmail() ?? '').trim().toLowerCase();
+
+  // 1. Is there a class, deployed correctly? (TEST MODE changes who may call, so it is read before identity is judged.)
+  const classroom = await deps.store.runTransaction((tx) => tx.get<Doc>(DOC_PATHS.classroom(CLASSROOM)));
+  const testing = !!classroom && classroom.openTesting === true;
+
+  // 2. Who is calling? Only the server-resolved Google account counts. In TEST MODE only, a visitor Google does not identify is
+  //    accepted as a throwaway guest student identified by a random browser token. A guest is NEVER a teacher.
+  let guest = false;
+  if (!email && testing && GUEST_ID.test(guestId)) {
+    email = `guest-${guestId}@guest.mathboss.invalid`;
+    guest = true;
+  }
   if (!email || !EMAIL.test(email)) {
     throw new ServiceError('unauthenticated', 'Sign in with your school Google account to use Math Boss. If you are signed in, ask your teacher to check the school-domain sharing setting.');
   }
   const caller: Caller = { uid: email, email };
-
-  // 2. Is there a class, deployed correctly, for this school?
-  const classroom = await deps.store.runTransaction((tx) => tx.get<Doc>(DOC_PATHS.classroom(CLASSROOM)));
   if (!classroom) throw new ServiceError('failed-precondition', 'Math Boss has not been set up yet. The teacher must run Setup from the spreadsheet menu.');
   const effective = String(deps.identity.effectiveEmail() ?? '').trim().toLowerCase();
   if (!effective || effective !== String(classroom.ownerUid ?? '')) {
@@ -102,16 +116,19 @@ async function dispatch(deps: AppDeps, name: string, args: unknown): Promise<Jso
   }
   const domains = Array.isArray(classroom.allowedDomains) ? (classroom.allowedDomains as string[]) : [];
   const domain = email.slice(email.lastIndexOf('@') + 1);
-  if (domains.length === 0 || !domains.includes(domain)) {
+  if (!testing && (domains.length === 0 || !domains.includes(domain))) {
     throw new ServiceError('permission-denied', 'Use your school Google account (this account is not in the school domain).');
   }
 
   // 3. What is this person allowed to be? Read from the protected sheets, never from the request. Students are confirmed by the
   //    game service itself (it reads their roster row inside every call), so only teachers are looked up here.
-  const teacher = await deps.store.runTransaction(async (tx) => {
-    const t = await tx.get<Doc>(DOC_PATHS.teacher(email));
-    return !!t && t.status === 'active';
-  });
+  const teacher = guest
+    ? false
+    : await deps.store.runTransaction(async (tx) => {
+        const t = await tx.get<Doc>(DOC_PATHS.teacher(email));
+        return !!t && t.status === 'active';
+      });
+  if (testing && !teacher) await enrollTester(deps, email, guest);
 
   if (name === 'whoAmI') {
     exact(args, []);
@@ -164,6 +181,20 @@ async function importBonus(deps: AppDeps, caller: Caller, a: Json): Promise<Json
   const r = await deps.bonusImport.run(a.text, a.mode, a.commit);
   if (r.imported) deps.audit?.(caller.uid, 'importBonus', `${r.valid} questions, ${a.mode}`);
   return { ok: true, result: r } as unknown as Json; // the call itself succeeded even when the file has problems: they are in `result`
+}
+
+/** TEST MODE: a visitor who is not on the list joins the class on their first visit. A student a teacher removed stays removed. */
+async function enrollTester(deps: AppDeps, email: string, guest: boolean): Promise<void> {
+  const path = DOC_PATHS.member(CLASSROOM, email);
+  const known = await deps.store.runTransaction((tx) => tx.get<Doc>(path));
+  if (known) return;
+  const now = deps.now();
+  await deps.store.runTransaction(async (tx) => {
+    if (await tx.get<Doc>(path)) return;
+    const members = await tx.list<Doc>(`classrooms/${CLASSROOM}/members`);
+    if (members.filter(([, m]) => m.status === 'active').length >= LIMITS.maxRoster) throw new ServiceError('failed-precondition', 'The class is full.');
+    tx.set(path, { uid: email, displayName: guest ? `Guest ${email.slice(6, 10)}` : defaultNickname(email), status: 'active', approvedAt: now, joinedBy: 'open-testing' });
+  }, { write: true });
 }
 
 async function roster(deps: AppDeps, _args: Json): Promise<Json> {

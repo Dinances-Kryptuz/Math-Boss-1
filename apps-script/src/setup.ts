@@ -129,6 +129,7 @@ export function runSetup(env: SetupEnv): SetupReport {
     spreadsheetId: sheetId,
     schemaVersion: SCHEMA_VERSION,
     setupAt: new Date(env.now()).toISOString(),
+    openTesting: 'FALSE',
   };
   const forced: Partial<Record<string, string>> = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
   upsertSettings(b, settings, defaults, forced, report);
@@ -141,6 +142,10 @@ export function runSetup(env: SetupEnv): SetupReport {
         ? `You are signed in with a personal account (${domain}). Google only shares a visitor's email with the web app inside a Google Workspace school domain, so students cannot sign in. Use your school Google account to own this spreadsheet.`
         : 'No school domain is set (Settings > allowedDomains), so every student is refused until you set it.',
     );
+  }
+
+  if (norm(after.get('openTesting')).toUpperCase() === 'TRUE') {
+    report.warnings.push('OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss.');
   }
 
   // --- teachers: the owner is always a teacher

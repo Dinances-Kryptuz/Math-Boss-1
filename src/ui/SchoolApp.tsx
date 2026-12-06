@@ -42,6 +42,11 @@ export default function SchoolApp({ cloud, badge = 'School edition' }: { cloud: 
         <span className="badge">{badge}</span>
         {state.kind === 'ready' && <span className="muted small">{state.who.role === 'teacher' ? 'Teacher' : 'Student'}</span>}
       </header>
+      {state.kind === 'ready' && state.classroom.openTesting && (
+        <p className="notice" role="status">
+          <strong>Open testing is ON.</strong> Anyone with the link can join this class, and visitors Google does not identify are let in as guests. Use fake data only, and turn it off (Settings sheet, openTesting = FALSE) before real students use Math Boss.
+        </p>
+      )}
       {state.kind === 'loading' && <p className="muted">Checking your school account…</p>}
       {state.kind === 'error' && (
         <div className="card" role="alert">

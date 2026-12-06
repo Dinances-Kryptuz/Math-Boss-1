@@ -1503,7 +1503,8 @@ var MB = (() => {
       gradeLevel: String((_b = d.gradeLevel) != null ? _b : "Mixed"),
       timezone: String((_c = d.timezone) != null ? _c : "UTC"),
       status: d.status === "archived" ? "archived" : "active",
-      settings: normalizeSettings(d.settings)
+      settings: normalizeSettings(d.settings),
+      openTesting: d.openTesting === true
     };
   };
   function exact(args, allowed) {
@@ -1511,7 +1512,7 @@ var MB = (() => {
     for (const k of Object.keys(args)) if (!allowed.includes(k)) throw new ServiceError("invalid-argument", `Unexpected field "${k}".`);
     return args;
   }
-  function handleCall(deps, name, rawArgs) {
+  function handleCall(deps, name, rawArgs, guestId = "") {
     var _a;
     try {
       let args = {};
@@ -1519,7 +1520,7 @@ var MB = (() => {
         if (rawArgs.length > 6e4) throw new ServiceError("invalid-argument", "Request too large.");
         args = JSON.parse(rawArgs);
       }
-      return dispatch(deps, String(name), args);
+      return dispatch(deps, String(name), args, guestId);
     } catch (e) {
       if (e instanceof ServiceError) return fail2(e.code, e.message);
       if (e instanceof SyntaxError) return fail2("invalid-argument", "Malformed request.");
@@ -1527,14 +1528,21 @@ var MB = (() => {
       return fail2("internal", "Something went wrong. Please try again.");
     }
   }
-  function dispatch(deps, name, args) {
+  var GUEST_ID = /^[a-f0-9]{24,48}$/;
+  function dispatch(deps, name, args, guestId) {
     var _a, _b, _c;
-    const email = String((_a = deps.identity.activeEmail()) != null ? _a : "").trim().toLowerCase();
+    let email = String((_a = deps.identity.activeEmail()) != null ? _a : "").trim().toLowerCase();
+    const classroom = deps.store.runTransaction((tx) => tx.get(DOC_PATHS.classroom(CLASSROOM)));
+    const testing = !!classroom && classroom.openTesting === true;
+    let guest = false;
+    if (!email && testing && GUEST_ID.test(guestId)) {
+      email = `guest-${guestId}@guest.mathboss.invalid`;
+      guest = true;
+    }
     if (!email || !EMAIL.test(email)) {
       throw new ServiceError("unauthenticated", "Sign in with your school Google account to use Math Boss. If you are signed in, ask your teacher to check the school-domain sharing setting.");
     }
     const caller = { uid: email, email };
-    const classroom = deps.store.runTransaction((tx) => tx.get(DOC_PATHS.classroom(CLASSROOM)));
     if (!classroom) throw new ServiceError("failed-precondition", "Math Boss has not been set up yet. The teacher must run Setup from the spreadsheet menu.");
     const effective = String((_b = deps.identity.effectiveEmail()) != null ? _b : "").trim().toLowerCase();
     if (!effective || effective !== String((_c = classroom.ownerUid) != null ? _c : "")) {
@@ -1542,13 +1550,14 @@ var MB = (() => {
     }
     const domains = Array.isArray(classroom.allowedDomains) ? classroom.allowedDomains : [];
     const domain = email.slice(email.lastIndexOf("@") + 1);
-    if (domains.length === 0 || !domains.includes(domain)) {
+    if (!testing && (domains.length === 0 || !domains.includes(domain))) {
       throw new ServiceError("permission-denied", "Use your school Google account (this account is not in the school domain).");
     }
-    const teacher = deps.store.runTransaction((tx) => {
+    const teacher = guest ? false : deps.store.runTransaction((tx) => {
       const t = tx.get(DOC_PATHS.teacher(email));
       return !!t && t.status === "active";
     });
+    if (testing && !teacher) enrollTester(deps, email, guest);
     if (name === "whoAmI") {
       exact(args, []);
       const member = teacher ? false : deps.store.runTransaction((tx) => {
@@ -1606,6 +1615,18 @@ var MB = (() => {
     const r = deps.bonusImport.run(a.text, a.mode, a.commit);
     if (r.imported) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "importBonus", `${r.valid} questions, ${a.mode}`);
     return { ok: true, result: r };
+  }
+  function enrollTester(deps, email, guest) {
+    const path2 = DOC_PATHS.member(CLASSROOM, email);
+    const known = deps.store.runTransaction((tx) => tx.get(path2));
+    if (known) return;
+    const now = deps.now();
+    deps.store.runTransaction((tx) => {
+      if (tx.get(path2)) return;
+      const members = tx.list(`classrooms/${CLASSROOM}/members`);
+      if (members.filter(([, m]) => m.status === "active").length >= LIMITS.maxRoster) throw new ServiceError("failed-precondition", "The class is full.");
+      tx.set(path2, { uid: email, displayName: guest ? `Guest ${email.slice(6, 10)}` : defaultNickname(email), status: "active", approvedAt: now, joinedBy: "open-testing" });
+    }, { write: true });
   }
   function roster(deps, _args) {
     const { members, players } = deps.store.runTransaction((tx) => ({
@@ -2068,8 +2089,9 @@ var MB = (() => {
       }
     }
   };
-  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt"];
+  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt", "openTesting"];
   function settingsToClassroom(rows) {
+    var _a;
     const kv = /* @__PURE__ */ new Map();
     for (const r of rows) if (str(r[0])) kv.set(str(r[0]), typeof r[1] === "string" ? r[1].trim() : r[1] === null || r[1] === void 0 ? "" : String(r[1]));
     if (!kv.get("ownerEmail")) return void 0;
@@ -2086,6 +2108,8 @@ var MB = (() => {
       timezone: kv.get("timeZone") || "UTC",
       allowedDomains: (kv.get("allowedDomains") || "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
       status: kv.get("classStatus") === "archived" ? "archived" : "active",
+      // TEST MODE ONLY: lets any Google visitor in without an email list. Off unless the owner types TRUE in the Settings sheet.
+      openTesting: ((_a = kv.get("openTesting")) == null ? void 0 : _a.toUpperCase()) === "TRUE",
       settings,
       createdAt: Date.parse(kv.get("setupAt") || "") || void 0
     };
@@ -2521,7 +2545,8 @@ var MB = (() => {
       gameSettings: JSON.stringify(defaultSettings()),
       spreadsheetId: sheetId,
       schemaVersion: SCHEMA_VERSION,
-      setupAt: new Date(env.now()).toISOString()
+      setupAt: new Date(env.now()).toISOString(),
+      openTesting: "FALSE"
     };
     const forced = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
     upsertSettings(b, settings, defaults, forced, report);
@@ -2532,6 +2557,9 @@ var MB = (() => {
       report.warnings.push(
         CONSUMER.has(domain) ? `You are signed in with a personal account (${domain}). Google only shares a visitor's email with the web app inside a Google Workspace school domain, so students cannot sign in. Use your school Google account to own this spreadsheet.` : "No school domain is set (Settings > allowedDomains), so every student is refused until you set it."
       );
+    }
+    if (norm2(after.get("openTesting")).toUpperCase() === "TRUE") {
+      report.warnings.push("OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss.");
     }
     const t = b.lastRow(SHEET.teachers) >= 2 ? b.readRows(SHEET.teachers, 2, b.lastRow(SHEET.teachers) - 1, 3) : [];
     const mine = t.find((r) => norm2(r[0]).toLowerCase() === runner);
@@ -2883,9 +2911,9 @@ ${text}`);
       return HtmlService.createHtmlOutputFromFile("Index").setTitle("Math Boss").addMetaTag("viewport", "width=device-width, initial-scale=1");
     },
     /** The only function the browser uses. Always returns a JSON string. */
-    mbCall(name, argsJson) {
+    mbCall(name, argsJson, guestId) {
       const { deps } = build();
-      return JSON.stringify(handleCall(deps, String(name), typeof argsJson === "string" ? argsJson : ""));
+      return JSON.stringify(handleCall(deps, String(name), typeof argsJson === "string" ? argsJson : "", typeof guestId === "string" ? guestId : ""));
     },
     /** Hourly trigger: settles the shared battle so weekly events are saved even when nobody is online. */
     mbTick() {
@@ -2957,11 +2985,11 @@ ${text}`);
   return __toCommonJS(entry_exports);
 })();
 
-function doGet(a, b) { return MB.MB.doGet(a, b); }
-function mbCall(a, b) { return MB.MB.mbCall(a, b); }
-function mbTick(a, b) { return MB.MB.mbTick(a, b); }
-function mbOnEdit(a, b) { return MB.MB.mbOnEdit(a, b); }
-function onOpen(a, b) { return MB.MB.onOpen(a, b); }
-function mbSetup(a, b) { return MB.MB.mbSetup(a, b); }
-function mbCheck(a, b) { return MB.MB.mbCheck(a, b); }
-function mbBenchmark(a, b) { return MB.MB.mbBenchmark(a, b); }
+function doGet(a, b, c) { return MB.MB.doGet(a, b, c); }
+function mbCall(a, b, c) { return MB.MB.mbCall(a, b, c); }
+function mbTick(a, b, c) { return MB.MB.mbTick(a, b, c); }
+function mbOnEdit(a, b, c) { return MB.MB.mbOnEdit(a, b, c); }
+function onOpen(a, b, c) { return MB.MB.onOpen(a, b, c); }
+function mbSetup(a, b, c) { return MB.MB.mbSetup(a, b, c); }
+function mbCheck(a, b, c) { return MB.MB.mbCheck(a, b, c); }
+function mbBenchmark(a, b, c) { return MB.MB.mbBenchmark(a, b, c); }

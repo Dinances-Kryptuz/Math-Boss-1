@@ -138,9 +138,9 @@ export const MB = {
   },
 
   /** The only function the browser uses. Always returns a JSON string. */
-  mbCall(name: string, argsJson: string): string {
+  mbCall(name: string, argsJson: string, guestId?: string): string {
     const { deps } = build();
-    return JSON.stringify(handleCall(deps, String(name), typeof argsJson === 'string' ? argsJson : ''));
+    return JSON.stringify(handleCall(deps, String(name), typeof argsJson === 'string' ? argsJson : '', typeof guestId === 'string' ? guestId : ''));
   },
 
   /** Hourly trigger: settles the shared battle so weekly events are saved even when nobody is online. */

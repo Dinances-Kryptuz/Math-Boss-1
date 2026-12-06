@@ -262,3 +262,23 @@ describe('a standalone script made at script.google.com (not opened from a sheet
     assert.ok(who.ok && who.role === 'teacher');
   });
 });
+
+describe('open testing mode through the generated Code.gs', () => {
+  it('is closed by default, and with openTesting = TRUE an unidentified browser becomes a guest student only', () => {
+    const b = ready(0);
+    const guest = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const call = (as: string, name: string, token = '') => {
+      b.mock.session.active = as;
+      return JSON.parse(b.gs.mbCall(name, '{}', token)) as Record<string, any>;
+    };
+    assert.equal(call('', 'whoAmI', guest).ok, false);
+    const row = b.sheet('Settings').find((r) => r[0] === 'openTesting')!;
+    assert.equal(row[1], 'FALSE');
+    row[1] = 'TRUE';
+    b.gs.mbOnEdit();
+    const who = call('', 'whoAmI', guest);
+    assert.ok(who.ok && who.role === 'student', JSON.stringify(who));
+    assert.equal(call('', 'roster', guest).ok, false);
+    assert.ok(call(OWNER, 'whoAmI', guest).role === 'teacher');
+  });
+});
