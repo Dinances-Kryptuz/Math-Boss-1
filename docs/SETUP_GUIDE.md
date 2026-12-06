@@ -74,6 +74,7 @@ Do Part 1 only, in a sheet called "Math Boss Template", and never run setup in i
 
 ## Troubleshooting
 
+- **"Sorry, unable to open the file at this time" (Google Drive page):** Google opened the link as a different signed-in account. Open the link in a **private/incognito window** with only the owner account signed in, or sign out of your other Google accounts. Also check the link ends in `/exec` and the deployment's access is right.
 - **No "Math Boss" menu:** reload the sheet tab. Make sure the code was saved.
 - **"Syntax error" when saving:** you pasted the wrong file into `Code.gs`, or part of it is missing. Paste the whole file again.
 - **"Not set up":** run **Math Boss > 1. Set up or repair**.
