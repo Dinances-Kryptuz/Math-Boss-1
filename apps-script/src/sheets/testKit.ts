@@ -67,7 +67,7 @@ export function makeKit(opts: { students?: number; tz?: string; storeOpts?: Cons
     const build = () => {
       store = new SheetsDocStore(sheet, locker, cache, opts.storeOpts);
       service = new GameService({ store, clock: async () => clock.now, newSalt: () => 'salt', bonusBank: new SheetsBonusBank(sheet, store) });
-      deps = { store, service, identity: { activeEmail: () => who.active, effectiveEmail: () => who.effective }, now: () => clock.now, audit: (w, a, d) => void sheet.appendRows(SHEET.audit, [[new Date(clock.now).toISOString(), w, a, d]]), bonusImport: new BonusImporter(sheet, locker, () => store.invalidateAll()) };
+      deps = { store, directory: store, service, identity: { activeEmail: () => who.active, effectiveEmail: () => who.effective }, now: () => clock.now, audit: (w, a, d) => void sheet.appendRows(SHEET.audit, [[new Date(clock.now).toISOString(), w, a, d]]), bonusImport: new BonusImporter(sheet, locker, () => store.invalidateAll()) };
     };
     build();
     // Seed the time zone cell before setup, the way a teacher would.

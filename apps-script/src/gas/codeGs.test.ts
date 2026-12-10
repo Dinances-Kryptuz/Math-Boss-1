@@ -1,6 +1,7 @@
 // Runs the GENERATED deploy/apps-script/Code.gs against mocked Apps Script globals. This proves the build output works end to end
 // (async removal, bundling, adapters, setup, identity, locking, caching). It does NOT prove anything about Google's real services:
 // see docs/LIMITATIONS.md for what must still be checked in a real deployment.
+import { DEFAULT_SKILLS } from '../../../src/game/curriculum';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -48,7 +49,7 @@ const salt = (b: ReturnType<typeof boot>) => String(b.sheet('Secrets').find((r) 
 const answer = (b: ReturnType<typeof boot>, email: string) => {
   const d = b.call(email, 'getDaily', { classroomId: 'main', requestId: `r-${Math.random().toString(36).slice(2)}-xx` });
   assert.ok(d.ok && d.question, JSON.stringify(d));
-  const q = generateDailyQuestion({ studentId: `${salt(b)}:${email}`, weekIndex: d.campaign.weekIndex, index: d.index, preset: 'balanced', skills: ['addition', 'subtraction', 'multiplication', 'division', 'fractions', 'missing'] });
+  const q = generateDailyQuestion({ studentId: `${salt(b)}:${email}`, weekIndex: d.campaign.weekIndex, index: d.index, preset: 'balanced', skills: DEFAULT_SKILLS });
   return { index: d.index, answer: String(q.answer) };
 };
 
@@ -85,7 +86,7 @@ describe('the generated files', () => {
 describe('Code.gs running against mocked Apps Script', () => {
   it('Setup builds the spreadsheet, the menu and the triggers; running it again duplicates nothing', () => {
     const b = ready();
-    for (const n of ['Settings', 'Teachers', 'Roster', 'Players', 'Campaign', 'Secrets', 'BonusBank', 'Audit']) assert.ok(b.mock.sheets.has(n), n);
+    for (const n of ['Settings', 'Classes', 'Teachers', 'Roster', 'Players', 'Campaign', 'Secrets', 'BonusBank', 'Audit']) assert.ok(b.mock.sheets.has(n), n);
     assert.ok(!b.mock.sheets.has('Sheet1'), 'the empty default tab was removed');
     assert.deepEqual(b.mock.triggers.map((t) => t.handler).sort(), ['mbOnEdit', 'mbTick']);
     assert.deepEqual(b.mock.ui.menus, ['Math Boss/1. Set up or repair', 'Math Boss/2. Check my setup', 'Math Boss/Speed test']);

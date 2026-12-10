@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { bonusKey, coinsForAttempts, currentDailyQuestion, dailyRemaining, submitBonusAnswer, submitDailyAnswer, updateSettings } from './actions';
 import { weeklyUnlocked, getStudent } from './core';
 import { advance } from './engine';
-import { ALL_SKILLS, bonusQuestionsForWeek, generateDailyQuestion } from './questions';
+import { bonusQuestionsForWeek, generateDailyQuestion } from './questions';
 import { answerFor, makeGame } from './testing';
 
 test('daily reward table is 10 / 5 / 2', () => {
@@ -126,9 +126,11 @@ test('Bonus Questions do not activate a student', () => {
   assert.equal(getStudent(s, 's1').activated, false);
 });
 
-test('generated questions are deterministic and mathematically correct', () => {
+const FLUENCY = ['addition', 'subtraction', 'multiplication', 'division', 'fractions', 'missing'] as const;
+
+test('generated fluency questions are deterministic and mathematically correct', () => {
   for (let index = 0; index < 600; index++) {
-    const opts = { studentId: 's1', weekIndex: 1 + (index % 7), index, preset: 'balanced' as const, skills: ALL_SKILLS };
+    const opts = { studentId: 's1', weekIndex: 1 + (index % 7), index, preset: 'balanced' as const, skills: [...FLUENCY] };
     const q = generateDailyQuestion(opts);
     assert.deepEqual(q, generateDailyQuestion(opts));
     assert.ok(Number.isInteger(q.answer) && q.answer > 0);

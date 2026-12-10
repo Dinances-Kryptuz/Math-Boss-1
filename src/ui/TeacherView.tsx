@@ -4,10 +4,10 @@ import { PROJECT_DEFS, PROJECT_KEYS } from '../game/constants';
 import { activate, activatedCount, armorPct, castleMaxHp, classDps, dpsBonus, log } from '../game/core';
 import { fmtDps, fmtNum, fmtPct } from '../game/format';
 import { currentProjectCost } from '../game/projects';
-import { ALL_SKILLS, SKILL_LABELS } from '../game/questions';
+import TopicPicker from './cloud/TopicPicker';
 import { dailyChange, describePhase, etaToDefeatMs, topBy } from '../game/report';
 import { fmtDuration, fmtGameTime } from '../game/time';
-import type { BossDifficulty, DifficultyPreset, SkillKey } from '../game/types';
+import type { BossDifficulty, DifficultyPreset } from '../game/types';
 import { Bar, Card, Stat } from './components';
 import type { Game } from './useGame';
 
@@ -19,12 +19,6 @@ export default function TeacherView({ game, onPresent }: { game: Game; onPresent
   const set = (patch: Parameters<typeof updateSettings>[1]) => game.act((state) => updateSettings(state, patch));
   const inactive = s.students.filter((st) => !st.activated);
   const zeroWeek = s.settings.dailyQuestions.every((n) => n === 0);
-
-  const toggleSkill = (skill: SkillKey) => {
-    const has = s.settings.skills.includes(skill);
-    const next = has ? s.settings.skills.filter((k) => k !== skill) : [...s.settings.skills, skill];
-    if (next.length) set({ skills: next });
-  };
 
   return (
     <div className="stack">
@@ -96,15 +90,8 @@ export default function TeacherView({ game, onPresent }: { game: Game; onPresent
           </label>
         </div>
 
-        <h3>Skills in Daily Review</h3>
-        <div className="row wrap">
-          {ALL_SKILLS.map((skill) => (
-            <label key={skill} className="check inline">
-              <input type="checkbox" checked={s.settings.skills.includes(skill)} onChange={() => toggleSkill(skill)} />
-              {SKILL_LABELS[skill]}
-            </label>
-          ))}
-        </div>
+        <h3>Topics in Daily Review</h3>
+        <TopicPicker value={s.settings.skills} onChange={(next) => next.length && set({ skills: next })} />
       </Card>
 
       <Card title="Shared projects">

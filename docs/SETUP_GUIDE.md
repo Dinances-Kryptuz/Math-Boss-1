@@ -21,7 +21,7 @@ Everything happens in **one Google Sheet**. The script is attached to that sheet
    - If the menu does not appear: in the script editor, pick `onOpen` in the function drop-down at the top and click **Run**, then reload the sheet.
 2. Click **Math Boss > 1. Set up or repair**. Google asks you to authorize the script. Choose your account, then **Advanced > Go to (project name) (unsafe) > Allow**. This is normal for your own scripts. Click **Math Boss > 1. Set up or repair** again if it only authorized the first time.
 3. Setup creates the tabs it needs and shows a summary. Open the **Settings** tab and check:
-   - **className**: the name students see.
+   - **className**: only used to name your first class the first time. After that, rename classes on the Math Boss page (Topics & settings) or in the **Classes** tab.
    - **timeZone**: for example `America/Chicago`. Weeks start on Monday 12:00 AM in this time zone.
    - **allowedDomains**: your school's email domain, for example `myschool.org`. It is filled in from your own address.
    Change a value, then run **Math Boss > 1. Set up or repair** again. It is safe to repeat and never erases data.
@@ -50,9 +50,35 @@ A script made at script.google.com has no spreadsheet yet and no **Math Boss** m
 
 ## Students join with a class code
 
-Each class (each spreadsheet) has a **class code**: 6 letters and numbers, shown at the top of the teacher page's **Students** tab. Students open the Math Boss link, type the code (and an optional nickname), and they are in. You do not have to add them by email. **New code** replaces the code (students already in stay in; the old code stops working). The optional "Add students" list still exists for school mode.
+Each class has its own **class code**: 6 letters and numbers, shown at the top of the teacher page's **Students & class code** tab. Students open the Math Boss link, type the code (and an optional nickname), and they are in. You do not have to add them by email. **New code** replaces that class's code (students already in stay in; the old code stops working). The optional "Add students" list still exists for school mode.
 
-One class per spreadsheet for now. For a second class, make a second spreadsheet with its own script and link, and it gets its own code.
+## Several classes (periods)
+
+One spreadsheet and one link can hold all of your classes, for example **Ms. Rivera Period 1**, **Ms. Rivera Period 2** and so on.
+
+1. On the teacher page, use the **Class** menu at the top and click **+ New class**. Type the name, pick the grade, and optionally start from another class's settings (handy for copying your topic choices to every period). **Create class**.
+2. Each class has its own code, student list, coins, boss and settings. Give each period its own code.
+3. A student who is in two of your classes (or a student who moves periods) just types the second code. They see a class menu and can switch.
+4. **Archive class** (Topics & settings) hides a class from students without deleting anything. The first class cannot be archived; rename it instead.
+
+Every teacher on the **Teachers** tab sees all classes in the spreadsheet. If two teachers should not see each other's students, give each their own spreadsheet.
+
+## What teachers see: mastery and accuracy
+
+**Mastery & accuracy** shows, from every Daily Review answer:
+
+- **By topic (whole class):** accuracy for each Ohio Grade 6 topic, how many answers and students, and how many students are needing support, developing, proficient or mastered.
+- **By student:** each student's total accuracy across all topics, their strongest topic and the one needing attention, with a per-topic breakdown.
+- **Student × topic grid:** every student against every topic, coloured by mastery, with the class row underneath.
+- **Export (CSV)** has the same numbers (nicknames only, no emails).
+
+Mastery uses each student's latest 8 answers on a topic, so a student who improves is not held back by early misses. Bonus Questions are not topic-tagged and are not in these numbers.
+
+## Turning topics and questions on or off
+
+- **Topics & settings** lists the Ohio Grade 6 topics by domain (ratios, number system, expressions and equations, geometry, statistics). Tick the ones this class is asked; students only ever see topics left on. Turning a topic off hides it from new questions and keeps the history already recorded. The six earlier-grade fluency skills (addition, subtraction and so on) are available in their own group and are off by default.
+- **Bonus questions** lists the question bank. Untick any question to stop this class being asked it. Keep at least 3 on or Bonus Questions pause for that class.
+- Daily Review questions are generated, so the control for them is the topic switch. See `docs/STANDARDS.md` for what each topic covers.
 
 ## Testing with dummy accounts (temporary "testing mode")
 

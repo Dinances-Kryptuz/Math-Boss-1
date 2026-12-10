@@ -57,6 +57,8 @@ export interface PlayerDoc {
   upgrades: Upgrades;
   createdAt?: unknown;
   lifetimeQuestions?: number;
+  /** Daily Review results per topic (standard code or legacy skill). n = answered, c = correct, r = the last results, newest last ('1' right, '0' wrong). */
+  topics?: Record<string, { n: number; c: number; r: string }>;
   week?: PlayerWeek;
   recentOps?: OpRecord[];
   rl?: { windowStart: number; count: number };

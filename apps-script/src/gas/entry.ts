@@ -70,6 +70,7 @@ function build() {
     store,
     service,
     identity: { activeEmail, effectiveEmail },
+    directory: store,
     bonusImport: new BonusImporter(backend, locker, () => store.invalidateAll()),
     newCode: () => makeClassCode(Utilities.getUuid()),
     now: () => Date.now(),
@@ -147,8 +148,8 @@ export const MB = {
 
   /** Hourly trigger: settles the shared battle so weekly events are saved even when nobody is online. */
   mbTick(): void {
-    const { service } = build();
-    service.tick();
+    const { service, store } = build();
+    for (const id of store.classIds()) service.tick(id);
   },
 
   /** Installable edit trigger: a hand edit of a Math Boss sheet drops cached copies so the next request reads the sheet. */

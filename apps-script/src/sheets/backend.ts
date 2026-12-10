@@ -60,6 +60,7 @@ export interface CacheLike {
 export const SHEET = {
   readme: 'README',
   settings: 'Settings',
+  classes: 'Classes',
   teachers: 'Teachers',
   roster: 'Roster',
   players: 'Players',
@@ -72,10 +73,11 @@ export type SheetName = (typeof SHEET)[keyof typeof SHEET];
 
 export const HEADERS: Record<Exclude<SheetName, 'README'>, string[]> = {
   Settings: ['setting', 'value'],
+  Classes: ['class id', 'class name', 'grade level', 'class code', 'status (active / archived)', 'time zone', 'game settings (do not edit)', 'created'],
   Teachers: ['teacher email', 'name', 'status (active)'],
-  Roster: ['student email', 'nickname', 'status (active / removed)', 'added', 'removed', 'removed by'],
-  Players: ['student email', 'game data (do not edit)', 'nickname', 'coins', 'lifetime coins', 'updated'],
-  Campaign: ['key', 'game data (do not edit)', 'updated'],
+  Roster: ['student email', 'nickname', 'status (active / removed)', 'added', 'removed', 'removed by', 'class id'],
+  Players: ['student email', 'game data (do not edit)', 'nickname', 'coins', 'lifetime coins', 'updated', 'class id'],
+  Campaign: ['key', 'game data (do not edit)', 'updated', 'class id'],
   Secrets: ['key', 'value (private)'],
   BonusBank: ['id', 'question', 'choice A', 'choice B', 'choice C', 'choice D', 'correct (A-D)', 'explanation'],
   Audit: ['time', 'who', 'action', 'detail'],

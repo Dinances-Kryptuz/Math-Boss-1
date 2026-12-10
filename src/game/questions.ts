@@ -4,15 +4,10 @@ import type { DifficultyPreset, QuestionDifficulty, SkillKey } from './types';
 
 type Rng = () => number;
 
-export const ALL_SKILLS: SkillKey[] = ['addition', 'subtraction', 'multiplication', 'division', 'fractions', 'missing'];
-export const SKILL_LABELS: Record<SkillKey, string> = {
-  addition: 'Addition',
-  subtraction: 'Subtraction',
-  multiplication: 'Multiplication',
-  division: 'Division',
-  fractions: 'Fractions of a number',
-  missing: 'Missing numbers',
-};
+export { ALL_SKILLS, DEFAULT_SKILLS, SKILL_LABELS } from './curriculum';
+import { DEFAULT_SKILLS } from './curriculum';
+import { GRADE6_GENERATORS } from './topics';
+import type { Core } from './topics/helpers';
 
 export interface Question {
   id: string;
@@ -23,13 +18,6 @@ export interface Question {
   answer: number;
   choices?: number[];
   hints: [string, string, string];
-}
-
-interface Core {
-  prompt: string;
-  answer: number;
-  hint1: string;
-  hint2: string;
 }
 
 function placeParts(n: number): number[] {
@@ -56,7 +44,7 @@ function chain(start: number, parts: number[], op: '+' | '-'): string {
   return steps.join(', then ');
 }
 
-const TEMPLATES: Record<SkillKey, (rng: Rng, d: QuestionDifficulty) => Core> = {
+const LEGACY: Record<string, (rng: Rng, d: QuestionDifficulty) => Core> = {
   addition(rng, d) {
     const [a, b] =
       d === 'easy'
@@ -185,6 +173,8 @@ const TEMPLATES: Record<SkillKey, (rng: Rng, d: QuestionDifficulty) => Core> = {
   },
 };
 
+const TEMPLATES: Record<string, (rng: Rng, d: QuestionDifficulty) => Core> = { ...LEGACY, ...GRADE6_GENERATORS };
+
 function shuffle<T>(rng: Rng, items: T[]): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -193,10 +183,38 @@ function shuffle<T>(rng: Rng, items: T[]): T[] {
   return items;
 }
 
+const round6 = (x: number): number => Math.round(x * 1e6) / 1e6;
+
+function decimalPlaces(x: number): number {
+  const t = String(round6(x));
+  const dot = t.indexOf('.');
+  return dot < 0 ? 0 : t.length - dot - 1;
+}
+
+/** Three plausible wrong answers plus the right one. Works for whole numbers, decimals and negatives. */
 function makeChoices(rng: Rng, answer: number): number[] {
-  const candidates = [answer + 1, answer - 1, answer + 10, answer - 10, answer + 2, answer - 2, answer * 2, answer + 5, answer - 5, answer + 100];
-  const unique = [...new Set(candidates.filter((c) => c > 0 && c !== answer))];
-  const chosen = shuffle(rng, unique).slice(0, 3);
+  const places = decimalPlaces(answer);
+  const unit = places > 0 ? 10 ** -places : 1;
+  const steps = [1, 2, 3, 5, 10, 20];
+  const raw: number[] = [];
+  for (const k of steps) raw.push(answer + k * unit, answer - k * unit);
+  raw.push(answer * 2, -answer, answer * 10, answer / 10);
+  const allowNegative = answer < 0;
+  const seen = new Set<number>([round6(answer)]);
+  const pool: number[] = [];
+  for (const c of raw) {
+    const r = round6(c);
+    if (!Number.isFinite(r) || seen.has(r) || decimalPlaces(r) > Math.max(places, 1) + 1) continue;
+    if (!allowNegative && r < 0) continue;
+    seen.add(r);
+    pool.push(r);
+  }
+  const chosen = shuffle(rng, pool.slice(0, 8)).slice(0, 3);
+  let pad = 1;
+  while (chosen.length < 3) {
+    const r = round6(answer + (chosen.length + pad++) * 7 * unit);
+    if (!seen.has(r)) { seen.add(r); chosen.push(r); }
+  }
   chosen.push(answer);
   return shuffle(rng, chosen);
 }
@@ -220,14 +238,22 @@ export function generateDailyQuestion(opts: {
   forceSkill?: SkillKey;
 }): Question {
   const rng = rngFor('daily', opts.studentId, opts.weekIndex, opts.index);
-  const skills = opts.skills.length ? opts.skills : ALL_SKILLS;
+  const skills = opts.skills.length ? opts.skills : DEFAULT_SKILLS;
   const picked = pick(rng, skills);
-  const skill = opts.forceSkill ?? picked;
+  let skill = opts.forceSkill ?? picked;
   const difficulty = pickDifficulty(rng, opts.preset);
-  const core = TEMPLATES[skill](rng, difficulty);
-  let example = TEMPLATES[skill](rng, difficulty);
-  for (let i = 0; i < 5 && example.prompt === core.prompt; i++) example = TEMPLATES[skill](rng, difficulty);
-  const hint3 = `Here is a similar problem with different numbers: ${example.prompt}  ${example.hint2} So the answer is ${example.answer}. Now try your problem again!`;
+  let core: Core | null = null;
+  // Each generator cross-checks its own arithmetic and throws if the two ways disagree. Retry, then fall back to a safe skill.
+  for (let i = 0; i < 6 && !core; i++) core = tryTemplate(skill, rng, difficulty);
+  if (!core) {
+    skill = 'multiplication';
+    core = LEGACY.multiplication(rng, difficulty);
+  }
+  let example: Core | null = null;
+  for (let i = 0; i < 6 && (!example || example.prompt === core.prompt); i++) example = tryTemplate(skill, rng, difficulty);
+  const hint3 = example
+    ? `Here is a similar problem with different numbers: ${example.prompt}  ${example.hint2} So the answer is ${example.answer}. Now try your problem again!`
+    : `${core.hint2} Now try your problem again!`;
   const type = rng() < 0.35 ? 'choice' : 'numeric';
   return {
     id: `${opts.studentId}:${opts.weekIndex}:${opts.index}`,
@@ -241,9 +267,24 @@ export function generateDailyQuestion(opts: {
   };
 }
 
+function tryTemplate(skill: SkillKey, rng: Rng, d: QuestionDifficulty): Core | null {
+  const gen = TEMPLATES[skill] ?? LEGACY.multiplication;
+  try {
+    const c = gen(rng, d);
+    return Number.isFinite(c.answer) && c.prompt && !/NaN|undefined|Infinity/.test(`${c.prompt} ${c.hint1} ${c.hint2}`) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Two answers match when they are equal to the precision the generators use (answers have at most 4 decimal places). */
+export function sameAnswer(a: number, b: number): boolean {
+  return Math.abs(a - b) < 1e-6;
+}
+
 export function parseAnswer(raw: string): number | null {
-  const t = raw.trim().replace(/[,\s]/g, '');
-  if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+  const t = raw.trim().replace(/[\u2212\u2013\u2014]/g, '-').replace(/[,\s$%]/g, '');
+  if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return null;
   return Number(t);
 }
 

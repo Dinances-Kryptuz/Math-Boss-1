@@ -71,9 +71,10 @@ describe('setup is idempotent and never destroys data', () => {
     const r = runSetup(k.setupEnv);
     assert.ok(r.created.includes('1 setting(s)'));
     const settings = Object.fromEntries(k.sheet.dump(SHEET.settings).slice(1).map((x) => [x[0], x[1]]));
-    assert.equal(settings.className, 'Period 3');
+    const main = k.sheet.dump(SHEET.classes).find((x) => x[0] === 'main')!;
+    assert.equal(main[1], 'Period 3');
+    assert.equal(JSON.parse(String(main[6])).bossDifficulty, 'hard');
     assert.equal(settings.gradeLevel, 'Mixed');
-    assert.equal(JSON.parse(String(settings.gameSettings)).bossDifficulty, 'hard');
     assert.equal(k.sheet.dump(SHEET.teachers).length, 3);
     assert.equal(k.sheet.dump(SHEET.roster).length, 3);
   });

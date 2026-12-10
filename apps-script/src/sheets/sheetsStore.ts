@@ -12,7 +12,7 @@
 import { ServiceError } from '../core/errors';
 import type { Doc, DocStore, Tx, TxOptions } from '../core/store';
 import { LockTimeoutError, SHEET, type Backend, type CacheLike, type Cell, type Locker } from './backend';
-import { CLASSROOM_ID, KEYED, classroomToSettingRows, route, settingsToClassroom, type Route } from './tables';
+import { CLASSROOM_ID, CLASS_ID, KEYED, classDocToRow, classRowToDoc, mergeClassroom, route, rowClass, settingsToGlobals, type Route } from './tables';
 
 type Keyed = keyof typeof KEYED;
 const KEYED_TABLES: Keyed[] = ['member', 'player', 'campaign', 'teacher'];
@@ -140,18 +140,20 @@ export class SheetsDocStore implements DocStore {
     return count > 0 ? this.backend.readRows(name, first, count, cols) : [];
   }
 
-  /** Row number of `key` in a keyed table (2-based, row 1 is the header), or 0 if absent. The cached index is verified on use. */
-  private findRow(table: Keyed, key: string, fresh: boolean): number {
+  /** Row number of (class, key) in a keyed table (2-based, row 1 is the header), or 0 if absent. The cached index is verified on use. */
+  private findRow(table: Keyed, cls: string, key: string, fresh: boolean): number {
     const spec = KEYED[table];
     const idxName = `idx.${table}`;
+    const ik = `${cls}|${key}`;
+    const width = Math.max(1, spec.classCol + 1);
     if (!fresh) {
       const raw = this.cacheGet(idxName);
       if (raw) {
         try {
-          const row = (JSON.parse(raw) as Record<string, number>)[key];
+          const row = (JSON.parse(raw) as Record<string, number>)[ik];
           if (row) {
-            const cells = this.rows(spec.sheet, row, 1, 1)[0];
-            if (cells && String(cells[0] ?? '').trim().toLowerCase() === key) return row;
+            const cells = this.rows(spec.sheet, row, 1, width)[0];
+            if (cells && String(cells[0] ?? '').trim().toLowerCase() === key && rowClass(spec, cells) === cls) return row;
           }
         } catch {
           /* rebuild below */
@@ -160,72 +162,106 @@ export class SheetsDocStore implements DocStore {
     }
     this.stats.sheetReads += 1;
     const last = this.backend.lastRow(spec.sheet);
-    const keys = last >= 2 ? this.rows(spec.sheet, 2, last - 1, 1) : [];
+    const keys = last >= 2 ? this.rows(spec.sheet, 2, last - 1, width) : [];
     const index: Record<string, number> = {};
     keys.forEach((r, i) => {
       const k = String(r[0] ?? '').trim().toLowerCase();
-      if (k && !index[k]) index[k] = i + 2; // the first row wins if a teacher pastes a duplicate
+      const id = `${rowClass(spec, r)}|${k}`;
+      if (k && !index[id]) index[id] = i + 2; // the first row wins if a teacher pastes a duplicate
     });
     this.cachePut(idxName, JSON.stringify(index), 3600);
-    return index[key] ?? 0;
+    return index[ik] ?? 0;
   }
 
-  readKeyed(table: Keyed, key: string, fresh: boolean): Doc | undefined {
+  readKeyed(table: Keyed, cls: string, key: string, fresh: boolean): Doc | undefined {
     const spec = KEYED[table];
-    if (table === 'campaign') {
-      const row = this.rows(spec.sheet, 2, 1, spec.cols)[0];
-      return row ? spec.decode(row) : undefined;
-    }
-    const at = this.findRow(table, key, fresh);
+    const at = this.findRow(table, cls, key, fresh);
     if (!at) return undefined;
     const row = this.rows(spec.sheet, at, 1, spec.cols)[0];
-    return row && String(row[0] ?? '').trim().toLowerCase() === key ? spec.decode(row) : undefined;
+    return row && String(row[0] ?? '').trim().toLowerCase() === key && rowClass(spec, row) === cls ? spec.decode(row) : undefined;
   }
 
-  readAllKeyed(table: Keyed): [string, Doc][] {
+  /** Every document of a table: of one class, or of every class when `cls` is null. Returns [class, key, doc]. */
+  readAllKeyed(table: Keyed, cls: string | null): [string, string, Doc][] {
     const spec = KEYED[table];
     this.stats.sheetReads += 1;
     const last = this.backend.lastRow(spec.sheet);
-    const out: [string, Doc][] = [];
+    const out: [string, string, Doc][] = [];
     const seen = new Set<string>();
     for (const r of last >= 2 ? this.rows(spec.sheet, 2, last - 1, spec.cols) : []) {
       const key = String(r[0] ?? '').trim().toLowerCase();
-      if (!key || seen.has(key)) continue; // the first row wins
+      const c = rowClass(spec, r);
+      if (!key || (cls !== null && c !== cls) || seen.has(`${c}|${key}`)) continue; // the first row wins
       const d = spec.decode(r);
       if (d) {
-        seen.add(key);
-        out.push([key, d]);
+        seen.add(`${c}|${key}`);
+        out.push([c, key, d]);
       }
     }
     return out;
   }
 
-  readSettings(): Doc | undefined {
+  private readGlobals(): Doc | undefined {
     this.stats.sheetReads += 1;
     const last = this.backend.lastRow(SHEET.settings);
-    return settingsToClassroom(last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : []);
+    return settingsToGlobals(last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : []);
   }
 
-  readSecrets(): Doc | undefined {
+  private classRows(): Cell[][] {
+    if (!this.backend.hasSheet(SHEET.classes)) return [];
+    this.stats.sheetReads += 1;
+    const last = this.backend.lastRow(SHEET.classes);
+    return last >= 2 ? this.rows(SHEET.classes, 2, last - 1, 8) : [];
+  }
+
+  /** Ids of every class in the spreadsheet (a single-class spreadsheet that predates the Classes sheet is "main"). */
+  classIds(): string[] {
+    const ids: string[] = [];
+    for (const r of this.classRows()) {
+      const d = classRowToDoc(r);
+      if (d && !ids.includes(String(d.id))) ids.push(String(d.id));
+    }
+    if (!ids.includes(CLASSROOM_ID) && this.readGlobals()) ids.unshift(CLASSROOM_ID);
+    return ids;
+  }
+
+  /** Classes this person is on the roster of (active or removed). Read fresh: it decides what a student is shown. */
+  classesOf(email: string): { cls: string; status: string }[] {
+    return this.readAllKeyed('member', null).filter(([, k]) => k === email).map(([cls, , d]) => ({ cls, status: String(d.status ?? 'active') }));
+  }
+
+  /** A class's full document, or undefined when there is no such class. */
+  readClassroom(cls: string): Doc | undefined {
+    const globals = this.readGlobals();
+    if (!globals) return undefined;
+    const row = this.classRows().map(classRowToDoc).find((d) => d && d.id === cls);
+    if (!row && cls !== CLASSROOM_ID) return undefined;
+    return { ...mergeClassroom(globals, row), id: cls };
+  }
+
+  /** Secrets are one key/value sheet. The first class uses plain keys; other classes use "<key>.<class id>". */
+  readSecrets(cls: string): Doc | undefined {
     this.stats.sheetReads += 1;
     const last = this.backend.lastRow(SHEET.secrets);
     const out: Doc = {};
+    const suffix = cls === CLASSROOM_ID ? '' : `.${cls}`;
     for (const r of last >= 2 ? this.rows(SHEET.secrets, 2, last - 1, 2) : []) {
       const k = String(r[0] ?? '').trim();
-      if (k) out[k] = typeof r[1] === 'string' ? r[1].trim() : r[1];
+      if (!k) continue;
+      if (suffix ? k.endsWith(suffix) : !/\.[a-z0-9]{3,12}$/.test(k)) out[suffix ? k.slice(0, -suffix.length) : k] = typeof r[1] === 'string' ? r[1].trim() : r[1];
     }
     return Object.keys(out).length ? out : undefined;
   }
 
   /** A document read. `authoritative` readers (inside the lock) skip the cache for game state and membership. */
   readDoc(r: Route, authoritative: boolean): Doc | undefined {
-    const cacheName = `${r.table}.${r.key}`;
+    const cacheName = `${r.table}.${r.cls}.${r.key}`;
     switch (r.table) {
       case 'classroom':
       case 'secrets': {
         const hit = this.cacheGet(cacheName);
         if (hit) return JSON.parse(hit) as Doc;
-        const d = r.table === 'classroom' ? this.readSettings() : this.readSecrets();
+        const d = r.table === 'classroom' ? this.readClassroom(r.cls) : this.readSecrets(r.cls);
         if (d) this.cachePut(cacheName, JSON.stringify(d), this.configTtl);
         return d;
       }
@@ -235,20 +271,20 @@ export class SheetsDocStore implements DocStore {
         const hit = this.cacheGet('teachers.all');
         if (hit) map = JSON.parse(hit) as Record<string, Doc>;
         else {
-          map = Object.fromEntries(this.readAllKeyed('teacher'));
+          map = Object.fromEntries(this.readAllKeyed('teacher', null).map(([, k, d]) => [k, d]));
           this.cachePut('teachers.all', JSON.stringify(map), this.configTtl);
         }
         return map[r.key];
       }
       case 'member':
-        return this.readKeyed('member', r.key, authoritative); // membership is never served from the cache
+        return this.readKeyed('member', r.cls, r.key, authoritative); // membership is never served from the cache
       case 'player':
       case 'campaign': {
         if (!authoritative) {
           const hit = this.cacheGet(cacheName);
           if (hit) return JSON.parse(hit) as Doc;
         }
-        const d = this.readKeyed(r.table, r.key, authoritative);
+        const d = this.readKeyed(r.table, r.cls, r.key, authoritative);
         if (d && !authoritative) this.cachePut(cacheName, JSON.stringify(d), 30); // short: a racing writer's value must win quickly
         return d;
       }
@@ -267,7 +303,7 @@ export class SheetsDocStore implements DocStore {
       todo.push({ r, doc });
     }
     todo.sort((a, b) => (ORDER[a.r.table] ?? 5) - (ORDER[b.r.table] ?? 5));
-    const touched = [...todo.map((t) => `${t.r.table}.${t.r.key}`), 'teachers.all'];
+    const touched = [...todo.map((t) => `${t.r.table}.${t.r.cls}.${t.r.key}`), 'teachers.all'];
     try {
       for (const { r, doc } of todo) this.writeDoc(r, doc);
     } catch (e) {
@@ -276,29 +312,24 @@ export class SheetsDocStore implements DocStore {
     }
     this.cacheDrop(touched);
     for (const { r, doc } of todo) {
-      if (r.table === 'player' || r.table === 'campaign') this.cachePut(`${r.table}.${r.key}`, JSON.stringify(doc), this.stateTtl);
+      if (r.table === 'player' || r.table === 'campaign') this.cachePut(`${r.table}.${r.cls}.${r.key}`, JSON.stringify(doc), this.stateTtl);
     }
   }
 
   private writeDoc(r: Route, doc: Doc): void {
     if (r.table === 'classroom') {
-      this.writeSettingRows(classroomToSettingRows(doc));
+      this.writeClassRow(r.cls, doc);
       return;
     }
     if (r.table === 'secrets') {
-      this.writeSecretRows(doc);
+      this.writeSecretRows(r.cls, doc);
       return;
     }
     if (!isKeyed(r.table)) throw new ServiceError('failed-precondition', 'Unsupported record.');
     const spec = KEYED[r.table];
-    const row = spec.encode(r.key, doc);
+    const row = spec.encode(r.key, doc, r.cls);
     this.stats.sheetWrites += 1;
-    if (r.table === 'campaign') {
-      if (this.backend.lastRow(spec.sheet) >= 2) this.backend.writeRows(spec.sheet, 2, [row]);
-      else this.backend.appendRows(spec.sheet, [row]);
-      return;
-    }
-    const at = this.findRow(r.table, r.key, true);
+    const at = this.findRow(r.table, r.cls, r.key, true);
     if (at) this.backend.writeRows(spec.sheet, at, [row]);
     else {
       this.backend.appendRows(spec.sheet, [row]);
@@ -306,23 +337,23 @@ export class SheetsDocStore implements DocStore {
     }
   }
 
-  private writeSettingRows(pairs: [string, Cell][]): void {
-    const last = this.backend.lastRow(SHEET.settings);
-    const existing = last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : [];
-    const add: Cell[][] = [];
-    for (const [k, v] of pairs) {
-      const i = existing.findIndex((row) => String(row[0] ?? '').trim() === k);
-      this.stats.sheetWrites += 1;
-      if (i >= 0) this.backend.writeRows(SHEET.settings, i + 2, [[k, v]]);
-      else add.push([k, v]);
-    }
-    if (add.length) this.backend.appendRows(SHEET.settings, add);
+  private writeClassRow(cls: string, doc: Doc): void {
+    if (!CLASS_ID.test(cls)) throw new ServiceError('invalid-argument', 'Invalid class.');
+    const row = classDocToRow(cls, doc);
+    this.stats.sheetWrites += 1;
+    const last = this.backend.lastRow(SHEET.classes);
+    const keys = last >= 2 ? this.rows(SHEET.classes, 2, last - 1, 1) : [];
+    const at = keys.findIndex((k) => String(k[0] ?? '').trim().toLowerCase() === cls);
+    if (at >= 0) this.backend.writeRows(SHEET.classes, at + 2, [row]);
+    else this.backend.appendRows(SHEET.classes, [row]);
   }
 
-  private writeSecretRows(doc: Doc): void {
+  private writeSecretRows(cls: string, doc: Doc): void {
     const last = this.backend.lastRow(SHEET.secrets);
     const existing = last >= 2 ? this.rows(SHEET.secrets, 2, last - 1, 2) : [];
-    for (const [k, v] of Object.entries(doc)) {
+    const suffix = cls === CLASSROOM_ID ? '' : `.${cls}`;
+    for (const [name, v] of Object.entries(doc)) {
+      const k = `${name}${suffix}`;
       const i = existing.findIndex((row) => String(row[0] ?? '').trim() === k);
       this.stats.sheetWrites += 1;
       if (i >= 0) this.backend.writeRows(SHEET.secrets, i + 2, [[k, String(v)]]);
@@ -363,10 +394,11 @@ class SheetsTx implements Tx {
   }
 
   async list<T = Doc>(collectionPath: string, where?: { field: string; equals: unknown }, limit?: number): Promise<[string, T][]> {
-    const table = collectionPath === `classrooms/${CLASSROOM_ID}/members` ? 'member' : collectionPath === `classrooms/${CLASSROOM_ID}/players` ? 'player' : null;
-    if (!table) return [];
+    const m = /^classrooms\/([^/]+)\/(members|players)$/.exec(collectionPath);
+    if (!m || !CLASS_ID.test(m[1])) return [];
+    const table = m[2] === 'members' ? 'member' : 'player';
     const out: [string, T][] = [];
-    for (const [key, doc] of this.store.readAllKeyed(table)) {
+    for (const [, key, doc] of this.store.readAllKeyed(table, m[1])) {
       const path = `${collectionPath}/${key}`;
       const effective = this.writes.has(path) ? this.writes.get(path) : doc;
       if (effective === null || effective === undefined) continue;

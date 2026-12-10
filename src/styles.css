@@ -118,3 +118,27 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
 .tag.pending { background: #fff3bf; border-color: #f0c36d; }
 .tag.active { background: #d3f9d8; border-color: #8ce99a; }
 .tag.removed, .tag.archived { background: #e9ecef; }
+
+/* Mastery report */
+.scrollx { overflow-x: auto; }
+table.mtable { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+table.mtable th, table.mtable td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+table.mtable thead th { background: #f1f3f5; }
+table.mtable th.domain { background: #e7f5ff; font-size: 0.85rem; }
+table.mtable.dense th, table.mtable.dense td { padding: 3px 5px; text-align: center; font-size: 0.8rem; }
+table.mtable.dense th[scope='row'] { text-align: left; white-space: nowrap; }
+table.mtable.inner { margin: 4px 0; }
+.code { font-weight: 700; }
+.lv { border-radius: 4px; }
+.lv-none { background: #f1f3f5; color: #495057; }
+.lv-started { background: #e9ecef; color: #343a40; }
+.lv-support { background: #ffc9c9; color: #7a0c0c; }
+.lv-developing { background: #ffec99; color: #5c4400; }
+.lv-proficient { background: #b2f2bb; color: #0b4a1b; }
+.lv-mastered { background: #69db7c; color: #073b13; font-weight: 700; }
+span.lv { padding: 1px 8px; font-size: 0.8rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.topicgroup { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+.topicgroup summary { cursor: pointer; font-weight: 700; }
+.topicrow { display: block; margin: 4px 0; }
+.topicrow .muted { display: block; margin-left: 24px; }

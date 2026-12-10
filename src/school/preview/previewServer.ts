@@ -62,7 +62,7 @@ export async function createPreviewServer(): Promise<PreviewServer> {
     runSetup(env);
     const bonus = new SheetsBonusBank(sheet, store);
     service = new GameService({ store, clock: async () => nowMs(), bonusBank: bonus });
-    deps = { store, service, identity: { activeEmail: () => active, effectiveEmail: () => TEACHER_EMAIL }, now: nowMs, bonusImport: new BonusImporter(sheet, locker, () => store.invalidateAll()) };
+    deps = { store, directory: store, service, identity: { activeEmail: () => active, effectiveEmail: () => TEACHER_EMAIL }, now: nowMs, bonusImport: new BonusImporter(sheet, locker, () => store.invalidateAll()) };
     const save = active;
     active = TEACHER_EMAIL;
     await handleCall(deps, 'addStudents', JSON.stringify({ students: FAKE_STUDENTS }));
@@ -93,7 +93,7 @@ export async function createPreviewServer(): Promise<PreviewServer> {
         for (let guard = 0; guard < 30; guard++) {
           const d = await service.getDaily(caller, { classroomId: 'main', requestId: `preview-${Math.random().toString(36).slice(2)}-${guard}` });
           if (!d.ok || !d.question) break;
-          const q = generateDailyQuestion({ studentId: `${salt()}:${s.email}`, weekIndex: d.campaign.weekIndex, index: d.index, preset: settings.difficultyPreset, skills: settings.skills });
+          const q = generateDailyQuestion({ studentId: `${salt()}:${s.email}`, weekIndex: d.campaign.weekIndex, index: d.index, preset: settings.difficultyPreset, skills: settings.skills, forceSkill: d.question.skill });
           const r = await service.submitDaily(caller, { classroomId: 'main', requestId: `preview-${Math.random().toString(36).slice(2)}-a${guard}`, index: d.index, answer: String(q.answer) });
           if (!r.ok) break;
           answered += 1;

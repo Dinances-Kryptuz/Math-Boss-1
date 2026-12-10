@@ -6,7 +6,7 @@ import { DEMO_BONUS_BANK } from '../../src/game/questions';
 import { upgradeCost } from '../../src/game/upgrades';
 import { weekdayIndexZ, zonedParts } from '../../src/game/zoned';
 import { HEADERS, SHEET, safeCell, type Cell, type Locker, type SetupBackend } from './sheets/backend';
-import { SETTING_KEYS } from './sheets/tables';
+import { CLASSROOM_ID, SETTING_KEYS, classDocToRow } from './sheets/tables';
 
 export const HANDLERS = { tick: 'mbTick', edit: 'mbOnEdit' } as const;
 export const SCHEMA_VERSION = '1';
@@ -63,7 +63,10 @@ function ensureSheet(env: SetupEnv, name: string, report: SetupReport, opts: { h
   if (headers) {
     const have = b.getHeader(name, headers.length);
     if (have.every((h) => !h)) b.setHeader(name, headers);
-    else if (have.some((h, i) => h && h !== headers[i])) report.warnings.push(`The header row of "${name}" was changed. Math Boss reads columns by position, so keep the column order.`);
+    else if (have.some((h, i) => !h && headers[i]) && have.every((h, i) => !h || h === headers[i])) {
+      b.setHeader(name, headers.map((h, i) => have[i] || h)); // an older spreadsheet gains the newer trailing columns (such as "class id")
+      report.created.push(`new column(s) on ${name}`);
+    } else if (have.some((h, i) => h && h !== headers[i])) report.warnings.push(`The header row of "${name}" was changed. Math Boss reads columns by position, so keep the column order.`);
     b.freezeHeader(name);
     b.plainText(name);
   }
@@ -95,6 +98,7 @@ export function runSetup(env: SetupEnv): SetupReport {
     throw new SetupError('This spreadsheet looks like a copy of a class that already has students and progress. Math Boss will not touch it. Start from a clean copy of the master template.');
   }
 
+  ensureSheet(env, SHEET.classes, report, { protect: 'Math Boss classes. Edit through the Math Boss page when possible.' });
   for (const n of [SHEET.teachers, SHEET.roster]) ensureSheet(env, n, report, { protect: `Math Boss ${n}: edit through the Math Boss page when possible` });
   ensureSheet(env, SHEET.players, report, { protect: 'Math Boss game data. Do not edit.' });
   ensureSheet(env, SHEET.campaign, report, { protect: 'Math Boss game data. Do not edit.' });
@@ -137,6 +141,7 @@ export function runSetup(env: SetupEnv): SetupReport {
   const forced: Partial<Record<string, string>> = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
   upsertSettings(b, settings, defaults, forced, report);
   const after = readSettings(b);
+  seedFirstClass(b, after, tz, report);
   report.owner = norm(after.get('ownerEmail'));
   report.allowedDomains = norm(after.get('allowedDomains'));
   if (!report.allowedDomains) {
@@ -179,6 +184,30 @@ export function runSetup(env: SetupEnv): SetupReport {
   env.invalidateCache();
   report.ok = true;
   return report;
+}
+
+/** The first class lives on the Classes sheet like every other. A spreadsheet from before classes existed is moved over here, once. */
+function seedFirstClass(b: SetupBackend, settings: Map<string, Cell>, tz: string, report: SetupReport): void {
+  const last = b.lastRow(SHEET.classes);
+  const ids = last >= 2 ? b.readRows(SHEET.classes, 2, last - 1, 1).map((r) => norm(r[0]).toLowerCase()) : [];
+  if (ids.includes(CLASSROOM_ID)) return;
+  let game: unknown = defaultSettings();
+  try {
+    game = JSON.parse(norm(settings.get('gameSettings')) || '{}');
+  } catch {
+    game = defaultSettings();
+  }
+  b.appendRows(SHEET.classes, [
+    classDocToRow(CLASSROOM_ID, {
+      name: norm(settings.get('className')) || 'My Math Boss class',
+      gradeLevel: norm(settings.get('gradeLevel')) || 'Mixed',
+      classCode: norm(settings.get('classCode')),
+      status: norm(settings.get('classStatus')) === 'archived' ? 'archived' : 'active',
+      timezone: tz,
+      settings: game as Record<string, unknown>,
+    }),
+  ]);
+  report.created.push('first class');
 }
 
 function readSettings(b: SetupBackend): Map<string, Cell> {

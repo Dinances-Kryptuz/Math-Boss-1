@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ALL_SKILLS } from '../../game/questions';
 import type { AddResult, BonusImportResult, Classroom, RosterEntry, SchoolCloud } from '../../cloud/types';
 import { GRADE_LEVELS, isValidTimezone } from '../../cloud/validation';
 import { rosterCsv } from '../../cloud/csv';
@@ -10,8 +9,11 @@ import GameWorkspace from '../GameWorkspace';
 import { SharedReport } from './SharedBattle';
 import { useMultiplayer } from './useMultiplayer';
 import { useAction } from './useAsync';
+import BonusToggles from './BonusToggles';
+import MasteryReport from './MasteryReport';
+import TopicPicker from './TopicPicker';
 
-type Tab = 'roster' | 'report' | 'questions' | 'settings' | 'preview';
+type Tab = 'roster' | 'mastery' | 'report' | 'questions' | 'settings' | 'preview';
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const RESULT_TEXT: Record<AddResult, string> = {
   added: 'added',
@@ -24,6 +26,8 @@ const RESULT_TEXT: Record<AddResult, string> = {
 interface Props {
   cloud: SchoolCloud;
   classroom: Classroom;
+  /** Every class of this teacher (the page shows one at a time). */
+  classes: Classroom[];
   email: string;
   onUpdated: (c: Classroom) => void;
 }
@@ -41,10 +45,11 @@ export default function TeacherHome({ cloud, classroom, email, onUpdated }: Prop
         <nav className="subtabs" aria-label="Classroom sections">
           {(
             [
-              ['roster', 'Students'],
+              ['roster', 'Students & class code'],
+              ['mastery', 'Mastery & accuracy'],
               ['report', 'Battle Report (live)'],
-              ['questions', 'Import questions'],
-              ['settings', 'Curriculum & settings'],
+              ['questions', 'Bonus questions'],
+              ['settings', 'Topics & settings'],
               ['preview', 'Simulated practice'],
             ] as [Tab, string][]
           ).map(([key, label]) => (
@@ -55,8 +60,14 @@ export default function TeacherHome({ cloud, classroom, email, onUpdated }: Prop
         </nav>
       </Card>
       {tab === 'roster' && <Roster cloud={cloud} classroom={classroom} />}
+      {tab === 'mastery' && <MasteryReport cloud={cloud} classroom={classroom} />}
       {tab === 'report' && <LiveReport cloud={cloud} classroom={classroom} />}
-      {tab === 'questions' && <ImportQuestions cloud={cloud} />}
+      {tab === 'questions' && (
+        <>
+          <BonusToggles cloud={cloud} classroom={classroom} onUpdated={onUpdated} />
+          <ImportQuestions cloud={cloud} />
+        </>
+      )}
       {tab === 'settings' && <SettingsForm cloud={cloud} classroom={classroom} onUpdated={onUpdated} />}
       {tab === 'preview' && (
         <>
@@ -138,7 +149,7 @@ function ClassCodeCard({ cloud, classroom }: { cloud: SchoolCloud; classroom: Cl
   const { busy, error, run } = useAction();
   const [code, setCode] = useState(classroom.classCode ?? '');
   const [copied, setCopied] = useState(false);
-  const fresh = () => void run(async () => setCode((await cloud.teacher.newClassCode()).classCode ?? ''));
+  const fresh = () => void run(async () => setCode((await cloud.teacher.newClassCode(classroom.id)).classCode ?? ''));
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
@@ -165,7 +176,7 @@ function Roster({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom
   const [roster, setRoster] = useState<RosterEntry[] | null>(null);
   const [paste, setPaste] = useState('');
   const [added, setAdded] = useState<{ email: string; result: AddResult }[] | null>(null);
-  const load = useCallback(() => run(async () => setRoster(await cloud.teacher.listRoster())), [cloud, run]);
+  const load = useCallback(() => run(async () => setRoster(await cloud.teacher.listRoster(classroom.id))), [cloud, classroom.id, run]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -189,7 +200,7 @@ function Roster({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom
     const students = parse();
     if (!students.length) return;
     void run(async () => {
-      setAdded(await cloud.teacher.addStudents(students));
+      setAdded(await cloud.teacher.addStudents(classroom.id, students));
       setPaste('');
       await load();
     });
@@ -247,14 +258,14 @@ function Roster({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom
               </span>
               <span className="row">
                 {r.status === 'removed' ? (
-                  <button className="primary" disabled={busy} onClick={() => void run(async () => { await cloud.teacher.setStudentStatus(r.uid, 'active'); await load(); })}>Restore</button>
+                  <button className="primary" disabled={busy} onClick={() => void run(async () => { await cloud.teacher.setStudentStatus(classroom.id, r.uid, 'active'); await load(); })}>Restore</button>
                 ) : (
                   <button
                     disabled={busy}
                     title="Removes this student from the class. Their progress is kept."
                     onClick={() => {
                       if (confirm(`Remove ${r.displayName} from this class?\n\nThey lose access and stop adding damage. Their progress is kept and you can restore them later.`))
-                        void run(async () => { await cloud.teacher.setStudentStatus(r.uid, 'removed'); await load(); });
+                        void run(async () => { await cloud.teacher.setStudentStatus(classroom.id, r.uid, 'removed'); await load(); });
                     }}
                   >
                     Remove
@@ -286,7 +297,7 @@ function SettingsForm({ cloud, classroom, onUpdated }: { cloud: SchoolCloud; cla
     if (!isValidTimezone(timezone)) return setError('That time zone is not recognized (use a name like America/Chicago).');
     setSaved(false);
     void run(async () => {
-      onUpdated(await cloud.teacher.updateClassroom({ name, gradeLevel: grade as Classroom['gradeLevel'], timezone, settings: s }));
+      onUpdated(await cloud.teacher.updateClassroom(classroom.id, { name, gradeLevel: grade as Classroom['gradeLevel'], timezone, settings: { ...s, disabledBonus: classroom.settings.disabledBonus ?? [] } }));
       setSaved(true);
     });
   };
@@ -322,16 +333,7 @@ function SettingsForm({ cloud, classroom, onUpdated }: { cloud: SchoolCloud; cla
           ))}
         </div>
       </div>
-      <div className="field">
-        Skills
-        <div className="checks">
-          {ALL_SKILLS.map((k) => (
-            <label key={k}>
-              <input type="checkbox" checked={s.skills.includes(k)} onChange={(e) => setS({ ...s, skills: e.target.checked ? [...s.skills, k] : s.skills.filter((x) => x !== k) })} /> {k}
-            </label>
-          ))}
-        </div>
-      </div>
+      <TopicPicker value={s.skills} onChange={(skills) => setS({ ...s, skills })} />
       <label><input type="checkbox" checked={s.bonusEnabled} onChange={(e) => setS({ ...s, bonusEnabled: e.target.checked })} /> Bonus Questions</label>
       <label><input type="checkbox" checked={s.requireMathForUpgrades} onChange={(e) => setS({ ...s, requireMathForUpgrades: e.target.checked })} /> Students must type their remaining coins to buy an upgrade</label>
       <label className="field">
@@ -345,6 +347,24 @@ function SettingsForm({ cloud, classroom, onUpdated }: { cloud: SchoolCloud; cla
       {error && <p className="error" role="alert">{error}</p>}
       {saved && <p className="ok">Saved.</p>}
       <div className="row"><button className="primary" disabled={busy} onClick={save}>Save settings</button></div>
+      {classroom.id !== 'main' && (
+        <>
+          <h3>{classroom.status === 'archived' ? 'This class is archived' : 'Archive this class'}</h3>
+          <p className="muted small">An archived class stops accepting play and disappears from students' lists. Nothing is deleted, and you can bring it back.</p>
+          <div className="row">
+            <button
+              disabled={busy}
+              onClick={() => {
+                const archive = classroom.status !== 'archived';
+                if (!archive || confirm(`Archive ${classroom.name}? Students will no longer be able to play in it until you restore it.`))
+                  void run(async () => onUpdated(await cloud.teacher.updateClassroom(classroom.id, { status: archive ? 'archived' : 'active' })));
+              }}
+            >
+              {classroom.status === 'archived' ? 'Restore class' : 'Archive class'}
+            </button>
+          </div>
+        </>
+      )}
     </Card>
   );
 }

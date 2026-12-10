@@ -1,13 +1,8 @@
 export type BossDifficulty = 'easy' | 'normal' | 'hard';
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
 export type DifficultyPreset = 'foundations' | 'balanced' | 'challenge';
-export type SkillKey =
-  | 'addition'
-  | 'subtraction'
-  | 'multiplication'
-  | 'division'
-  | 'fractions'
-  | 'missing';
+import type { SkillKey } from './curriculum';
+export type { SkillKey };
 export type UpgradeKey = 'damage' | 'speed' | 'critChance' | 'critDamage';
 export type ProjectKey = 'walls' | 'plating' | 'banner' | 'repairs';
 export type Strategy = 'balanced' | 'damage' | 'crit' | 'saver' | 'donor' | 'minimal';
@@ -120,6 +115,8 @@ export interface Settings {
   skills: SkillKey[];
   bossDifficulty: BossDifficulty;
   bonusEnabled: boolean;
+  /** Bonus Question ids this class has turned off. */
+  disabledBonus?: string[];
 }
 
 export interface DevSettings {

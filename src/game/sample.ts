@@ -1,7 +1,7 @@
 import { STATE_VERSION, TUNING } from './constants';
 import { startNewWeek, freshStats } from './engine';
 import { freshProjects } from './projects';
-import { ALL_SKILLS } from './questions';
+import { DEFAULT_SKILLS } from './curriculum';
 import { weekEndOf, weekStartOf } from './time';
 import { emptyUpgrades } from './upgrades';
 import type { GameState, Settings, Strategy, Student } from './types';
@@ -45,7 +45,7 @@ export function defaultSettings(): Settings {
     requireMathForUpgrades: false,
     dailyQuestions: [10, 10, 10, 10, 10, 0, 0],
     difficultyPreset: 'balanced',
-    skills: [...ALL_SKILLS],
+    skills: [...DEFAULT_SKILLS],
     bossDifficulty: 'normal',
     bonusEnabled: true,
   };

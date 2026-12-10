@@ -195,8 +195,8 @@ describe('teacher tools', () => {
     assert.equal(w.classroom.name, 'Period 3');
     assert.equal(w.classroom.settings.bossDifficulty, 'hard');
     assert.equal(w.classroom.timezone, 'America/Denver');
+    assert.equal(k.sheet.dump(SHEET.classes).find((r) => r[0] === 'main')![5], 'America/Denver');
     const settingsRows = k.sheet.dump(SHEET.settings);
-    assert.equal(settingsRows.find((r) => r[0] === 'timeZone')![1], 'America/Denver');
     assert.equal(settingsRows.find((r) => r[0] === 'ownerEmail')![1], OWNER, 'ownership cannot be changed through the API');
   });
 

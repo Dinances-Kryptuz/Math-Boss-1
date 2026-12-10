@@ -277,8 +277,8 @@ describe('Sheets store: the cache is only an optimization', () => {
   it('manual edits to the settings are picked up after the edit trigger drops the cache', async () => {
     const k = await makeKit({ students: 1 });
     assert.equal((await k.call(OWNER, 'whoAmI')).classroom.name, 'My Math Boss class');
-    const s = k.sheet.sheets.get(SHEET.settings)!;
-    const row = s.rows.find((r) => r[0] === 'className')!;
+    const s = k.sheet.sheets.get(SHEET.classes)!;
+    const row = s.rows.find((r) => r[0] === 'main')!;
     row[1] = 'Period 3 Math';
     k.store.invalidateAll(); // what mbOnEdit does
     assert.equal((await k.call(OWNER, 'whoAmI')).classroom.name, 'Period 3 Math');

@@ -246,7 +246,7 @@ var MB = (() => {
   function expectedParticipation(s) {
     const recent = s.history.slice(0, 4);
     if (!recent.length) return DEFAULT_EXPECTED_PARTICIPATION;
-    const avg = recent.reduce((sum, w) => sum + w.activatedFraction, 0) / recent.length;
+    const avg = recent.reduce((sum2, w) => sum2 + w.activatedFraction, 0) / recent.length;
     return Math.min(1, Math.max(0.25, avg));
   }
   function projectedDps(u, budget) {
@@ -387,7 +387,7 @@ var MB = (() => {
     c.zeroWeekAt = rosterAt;
     c.zeroWeekAcc = c.acc;
     c.activatedCount = roster2.length;
-    c.dpsSum = roster2.reduce((sum, r) => sum + dps(r.upgrades), 0);
+    c.dpsSum = roster2.reduce((sum2, r) => sum2 + dps(r.upgrades), 0);
     startAttackClock(c, at);
   }
   function startAttackClock(c, at) {
@@ -628,8 +628,925 @@ var MB = (() => {
     return items[Math.floor(rng() * items.length)];
   }
 
+  // src/game/curriculum.ts
+  var GRADE6_TOPICS = [
+    { code: "6.RP.1", domain: "RP", title: "Ratio language", summary: "Describe a ratio relationship between two quantities and write it in simplest form." },
+    { code: "6.RP.2", domain: "RP", title: "Unit rates", summary: "Find a unit rate (cost per item, miles per hour, words per minute)." },
+    { code: "6.RP.3a", domain: "RP", title: "Equivalent ratios and ratio tables", summary: "Find missing values in tables of equivalent ratios." },
+    { code: "6.RP.3b", domain: "RP", title: "Rate problems", summary: "Solve unit price and constant speed problems." },
+    { code: "6.RP.3c", domain: "RP", title: "Percent of a quantity", summary: "Find a percent of a quantity, the whole from a part and a percent, or what percent one number is of another." },
+    { code: "6.RP.3d", domain: "RP", title: "Convert measurement units", summary: "Use ratio reasoning to convert units of length, weight, capacity and time." },
+    { code: "6.NS.1", domain: "NS", title: "Divide fractions by fractions", summary: "Divide a fraction by a fraction (and a whole number by a fraction) in word problems about equal groups." },
+    { code: "6.NS.2", domain: "NS", title: "Multi-digit division", summary: "Divide multi-digit whole numbers with the standard algorithm, including remainders." },
+    { code: "6.NS.3", domain: "NS", title: "Decimal operations", summary: "Add, subtract, multiply and divide multi-digit decimals." },
+    { code: "6.NS.4", domain: "NS", title: "GCF, LCM and the distributive property", summary: "Find greatest common factors (to 100) and least common multiples (to 12), and factor out a common factor." },
+    { code: "6.NS.5", domain: "NS", title: "Positive and negative numbers in context", summary: "Use positive and negative numbers for elevation, temperature, money and other opposite quantities." },
+    { code: "6.NS.6", domain: "NS", title: "Opposites, quadrants and reflections", summary: "Find opposites, name quadrants, and reflect points across the axes." },
+    { code: "6.NS.7", domain: "NS", title: "Ordering and absolute value", summary: "Order rational numbers and use absolute value as distance from zero." },
+    { code: "6.NS.8", domain: "NS", title: "Distance on the coordinate plane", summary: "Find distances between points that share a coordinate, in all four quadrants." },
+    { code: "6.EE.1", domain: "EE", title: "Whole-number exponents", summary: "Write and evaluate numerical expressions with exponents." },
+    { code: "6.EE.2", domain: "EE", title: "Evaluate expressions and formulas", summary: "Evaluate expressions with letters and use the order of operations." },
+    { code: "6.EE.3", domain: "EE", title: "Equivalent expressions (properties)", summary: "Use the distributive property and combine like terms." },
+    { code: "6.EE.4", domain: "EE", title: "Identify equivalent expressions", summary: "Recognize that two expressions are equivalent because they name the same value for every number." },
+    { code: "6.EE.5", domain: "EE", title: "Solutions and substitution", summary: "Decide which values make an equation or inequality true." },
+    { code: "6.EE.6", domain: "EE", title: "Variables in real situations", summary: "Use a letter for an unknown or changing quantity and evaluate it in context." },
+    { code: "6.EE.7", domain: "EE", title: "One-step equations", summary: "Solve x + p = q and px = q with non-negative rational numbers." },
+    { code: "6.EE.8", domain: "EE", title: "Inequalities", summary: "Understand solutions of x > c and x < c." },
+    { code: "6.EE.9", domain: "EE", title: "Dependent and independent variables", summary: "Use an equation or table to relate two changing quantities." },
+    { code: "6.G.1", domain: "G", title: "Area of polygons", summary: "Find the area of triangles, quadrilaterals and composite shapes." },
+    { code: "6.G.2", domain: "G", title: "Volume with fractional edges", summary: "Find the volume of right rectangular prisms with fractional edge lengths." },
+    { code: "6.G.3", domain: "G", title: "Polygons on the coordinate plane", summary: "Use vertex coordinates to find side lengths, perimeter and area." },
+    { code: "6.G.4", domain: "G", title: "Surface area from nets", summary: "Find the surface area of prisms and pyramids from their nets." },
+    { code: "6.SP.1", domain: "SP", title: "Statistical questions", summary: "Recognize a question that expects variability in the answers." },
+    { code: "6.SP.2", domain: "SP", title: "Center and spread of data", summary: "Describe a data set by its center (median) and spread (range)." },
+    { code: "6.SP.3", domain: "SP", title: "Measures of center", summary: "Find the mean and median as single numbers that summarize a data set." },
+    { code: "6.SP.4", domain: "SP", title: "Histograms and box plots", summary: "Read frequencies from a histogram and quartiles and the interquartile range for a box plot." },
+    { code: "6.SP.5", domain: "SP", title: "Summarize data (MAD, outliers)", summary: "Count observations, find the mean absolute deviation, and see how an outlier changes the mean." }
+  ];
+  var FLUENCY_TOPICS = [
+    { code: "addition", domain: "FL", title: "Addition", summary: "Multi-digit addition." },
+    { code: "subtraction", domain: "FL", title: "Subtraction", summary: "Multi-digit subtraction." },
+    { code: "multiplication", domain: "FL", title: "Multiplication", summary: "Facts and multi-digit multiplication." },
+    { code: "division", domain: "FL", title: "Division", summary: "Facts and division with a one- or two-digit divisor." },
+    { code: "fractions", domain: "FL", title: "Fraction of a number", summary: "Find a fraction of a whole number." },
+    { code: "missing", domain: "FL", title: "Missing numbers", summary: "Find the missing number in an equation." }
+  ];
+  var ALL_TOPICS = [...GRADE6_TOPICS, ...FLUENCY_TOPICS];
+  var DEFAULT_SKILLS = GRADE6_TOPICS.map((t) => t.code);
+  var ALL_SKILLS = ALL_TOPICS.map((t) => t.code);
+  var SKILL_LABELS = Object.fromEntries(ALL_TOPICS.map((t) => [t.code, `${t.domain === "FL" ? "" : `${t.code} `}${t.title}`]));
+  var topicInfo = (code) => ALL_TOPICS.find((t) => t.code === code);
+
+  // src/game/topics/helpers.ts
+  var ri = randInt;
+  var MINUS = "\u2212";
+  var gcd = (a, b) => b === 0 ? Math.abs(a) : gcd(b, a % b);
+  var lcm = (a, b) => a / gcd(a, b) * b;
+  var r6 = (x) => Math.round(x * 1e6) / 1e6;
+  function fmt(x) {
+    const s = String(r6(x) + 0);
+    return s.startsWith("-") ? MINUS + s.slice(1) : s;
+  }
+  function fix(x, places) {
+    const s = r6(x).toFixed(places);
+    return s.startsWith("-") ? MINUS + s.slice(1) : s;
+  }
+  var money = (x) => `$${fix(x, 2)}`;
+  function agree(a, b, what) {
+    if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) > 1e-9) throw new Error(`question check failed (${what}): ${a} vs ${b}`);
+    return a;
+  }
+  var sum = (xs) => xs.reduce((s, x) => s + x, 0);
+  function shuffled(rng, items) {
+    const a = [...items];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+  function coprimePair(rng, lo, hi) {
+    for (let i = 0; i < 200; i++) {
+      const a = ri(rng, lo, hi);
+      const b = ri(rng, lo, hi);
+      if (a !== b && gcd(a, b) === 1) return [a, b];
+    }
+    return [lo, lo + 1];
+  }
+  var byLevel = (d, easy, medium, hard) => d === "easy" ? easy : d === "medium" ? medium : hard;
+  var sortNum = (xs) => [...xs].sort((a, b) => a - b);
+  function median(sortedXs) {
+    const n = sortedXs.length;
+    const m = n >> 1;
+    return n % 2 ? sortedXs[m] : (sortedXs[m - 1] + sortedXs[m]) / 2;
+  }
+  function quartiles(sortedXs) {
+    const n = sortedXs.length;
+    const lower = sortedXs.slice(0, n >> 1);
+    const upper = sortedXs.slice(n % 2 ? (n >> 1) + 1 : n >> 1);
+    return [median(lower), median(sortedXs), median(upper)];
+  }
+
+  // src/game/topics/expressions.ts
+  var SUP = ["\u2070", "\xB9", "\xB2", "\xB3", "\u2074", "\u2075", "\u2076"];
+  var sup = (n) => String(n).split("").map((c) => SUP[Number(c)]).join("");
+  var EXPRESSIONS = {
+    // Whole-number exponents.
+    "6.EE.1": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      const base = byLevel(d, ri(rng, 2, 5), ri(rng, 2, 9), ri(rng, 2, 12));
+      const maxExp = base <= 3 ? byLevel(d, 4, 5, 6) : base <= 5 ? byLevel(d, 3, 4, 4) : byLevel(d, 2, 3, 3);
+      const e = ri(rng, 2, maxExp);
+      const val = base ** e;
+      const expand = Array(e).fill(base).join(" \xD7 ");
+      if (v === 0 || d === "easy") {
+        return { prompt: `What is ${base}${sup(e)}?`, answer: agree(val, Array(e).fill(base).reduce((a, b) => a * b, 1), "power"), hint1: "An exponent tells how many times to use the base as a factor. It is not the base times the exponent.", hint2: `${base}${sup(e)} = ${expand} = ${val}.` };
+      }
+      if (v === 1) {
+        const b2 = ri(rng, 2, 6);
+        const e2 = ri(rng, 2, 3);
+        const sub = b2 ** e2;
+        const total = val + sub;
+        return { prompt: `What is ${base}${sup(e)} + ${b2}${sup(e2)}?`, answer: total, hint1: "Evaluate each power first, then add.", hint2: `${base}${sup(e)} = ${val} and ${b2}${sup(e2)} = ${sub}. ${val} + ${sub} = ${total}.` };
+      }
+      const k = ri(rng, 2, 9);
+      const e3 = ri(rng, 2, 3);
+      const b3 = ri(rng, 2, 6);
+      const p = b3 ** e3;
+      return { prompt: `What is ${k} \xD7 ${b3}${sup(e3)}?`, answer: k * p, hint1: "Do the exponent first, then multiply (order of operations).", hint2: `${b3}${sup(e3)} = ${p}. ${k} \xD7 ${p} = ${k * p}.` };
+    },
+    // Evaluate expressions and formulas; parts of an expression.
+    "6.EE.2": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      if (v === 0) {
+        const a = byLevel(d, ri(rng, 2, 5), ri(rng, 2, 9), ri(rng, 3, 12));
+        const b = byLevel(d, ri(rng, 1, 9), ri(rng, 1, 15), ri(rng, 2, 25));
+        const x = ri(rng, 2, byLevel(d, 6, 10, 15));
+        return { prompt: `Evaluate ${a}x + ${b} when x = ${x}.`, answer: a * x + b, hint1: "Substitute the value for the variable, then follow the order of operations: multiply before you add.", hint2: `${a}(${x}) + ${b} = ${a * x} + ${b} = ${a * x + b}.` };
+      }
+      if (v === 1) {
+        const x = ri(rng, 2, byLevel(d, 6, 9, 12));
+        const y = ri(rng, 1, byLevel(d, 5, 8, 10));
+        const a = ri(rng, 2, 6);
+        const b = ri(rng, 2, 6);
+        return { prompt: `Evaluate ${a}x ${MINUS} ${b}y when x = ${x} and y = ${y}.`, answer: a * x - b * y, hint1: "Substitute both values, multiply first, then subtract.", hint2: `${a}(${x}) ${MINUS} ${b}(${y}) = ${a * x} ${MINUS} ${b * y} = ${fmt(a * x - b * y)}.` };
+      }
+      if (v === 2) {
+        const s = ri(rng, 2, byLevel(d, 8, 12, 15));
+        return { prompt: `The surface area of a cube is 6s\xB2. Find it when s = ${s}.`, answer: agree(6 * s * s, 6 * (s * s), "cube surface"), hint1: "Square the side length first (s\xB2 means s \xD7 s), then multiply by 6.", hint2: `s\xB2 = ${s} \xD7 ${s} = ${s * s}. 6 \xD7 ${s * s} = ${6 * s * s}.` };
+      }
+      const c = ri(rng, 3, 9);
+      const t = ri(rng, 2, byLevel(d, 6, 9, 12));
+      const unit = pick(rng, [2, 3, 5, 25]);
+      return { prompt: `A gym charges $${c} to join plus $${unit} for each class. Using the expression ${c} + ${unit}n, what is the cost, in dollars, of ${t} classes?`, answer: c + unit * t, hint1: "Replace n with the number of classes and compute.", hint2: `${c} + ${unit}(${t}) = ${c} + ${unit * t} = ${c + unit * t}.` };
+    },
+    // Equivalent expressions: distributive property, combining like terms.
+    "6.EE.3": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      const a = byLevel(d, ri(rng, 2, 5), ri(rng, 2, 9), ri(rng, 3, 12));
+      const b = byLevel(d, ri(rng, 2, 6), ri(rng, 2, 9), ri(rng, 3, 12));
+      const c = ri(rng, 2, byLevel(d, 7, 10, 14));
+      if (v === 0) return { prompt: `${a}(x + ${b}) = ${a}x + ?. What number goes in the ?`, answer: a * b, hint1: "The distributive property: multiply the outside number by each term inside the parentheses.", hint2: `${a} \xD7 x = ${a}x and ${a} \xD7 ${b} = ${a * b}.` };
+      if (v === 1) return { prompt: `${a}x + ${c}x = ?x. What number goes in the ?`, answer: a + c, hint1: "Like terms have the same variable. Add the coefficients.", hint2: `${a}x + ${c}x = (${a} + ${c})x = ${a + c}x.` };
+      if (v === 2) {
+        const e = ri(rng, 1, 5);
+        return { prompt: `${a}(${b}x + ${e}) = ?x + ${a * e}. What number goes in the ?`, answer: a * b, hint1: "Distribute the outside number to both terms inside.", hint2: `${a} \xD7 ${b}x = ${a * b}x and ${a} \xD7 ${e} = ${a * e}.` };
+      }
+      const p = ri(rng, 6, 15);
+      return { prompt: `${a}x + ${c}x + ${p}x = ?x. What number goes in the ?`, answer: a + c + p, hint1: "All three are like terms. Add their coefficients.", hint2: `${a} + ${c} + ${p} = ${a + c + p}, so the expression is ${a + c + p}x.` };
+    },
+    // Identify equivalent expressions by substituting.
+    "6.EE.4": (rng, d) => {
+      const v = ri(rng, 0, 1);
+      const a = ri(rng, 3, byLevel(d, 6, 9, 12));
+      const b = ri(rng, 1, a - 1);
+      const x = ri(rng, 2, byLevel(d, 6, 9, 12));
+      if (v === 0) {
+        return { prompt: `${a}x ${MINUS} ${b}x is equivalent to ?x. What number goes in the ? (Check by trying x = ${x}: ${a}(${x}) ${MINUS} ${b}(${x}).)`, answer: a - b, hint1: "Equivalent expressions have the same value for every value of the variable. Combine like terms.", hint2: `${a}x ${MINUS} ${b}x = (${a} ${MINUS} ${b})x = ${a - b}x. Check: ${a * x} ${MINUS} ${b * x} = ${(a - b) * x} = ${a - b}(${x}).` };
+      }
+      const k = ri(rng, 2, 8);
+      return { prompt: `The expressions ${k}(x + ${b}) and ${k}x + ${k * b} are equivalent. What is the value of both when x = ${x}?`, answer: agree(k * (x + b), k * x + k * b, "equivalent"), hint1: "Equivalent expressions have the same value for every x. Substitute and compute either one.", hint2: `${k}(${x} + ${b}) = ${k} \xD7 ${x + b} = ${k * (x + b)}. And ${k}(${x}) + ${k * b} = ${k * x} + ${k * b} = ${k * x + k * b}. They match.` };
+    },
+    // Solutions of equations and inequalities as substitution.
+    "6.EE.5": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      const a = ri(rng, 2, byLevel(d, 5, 8, 12));
+      const x = ri(rng, 2, byLevel(d, 9, 12, 20));
+      const c = ri(rng, 1, byLevel(d, 9, 15, 30));
+      if (v === 0) return { prompt: `Which value of x makes ${a}x + ${c} = ${a * x + c} true? Try values until it works.`, answer: x, hint1: "A solution is a value that makes the equation true. Substitute and check.", hint2: `Try x = ${x}: ${a}(${x}) + ${c} = ${a * x} + ${c} = ${a * x + c}. It works, so x = ${x}.` };
+      if (v === 1) {
+        const guess = ri(rng, 2, 9);
+        return { prompt: `Substitute x = ${guess} into ${a}x ${MINUS} ${c}. What value do you get?`, answer: a * guess - c, hint1: "Replace x with the number and compute.", hint2: `${a}(${guess}) ${MINUS} ${c} = ${a * guess} ${MINUS} ${c} = ${fmt(a * guess - c)}.` };
+      }
+      const k = ri(rng, 2, 12);
+      const g = ri(rng, 3, 25);
+      const yes = ri(rng, 0, 1) === 1;
+      const m = g + k + (yes ? 0 : pick(rng, [-2, -1, 1, 2, 3]));
+      return { prompt: `Is x = ${g} a solution of x + ${k} = ${m}? Type 1 for yes or 0 for no.`, answer: yes ? 1 : 0, hint1: "A solution is a value that makes the equation true. Substitute it and see whether both sides match.", hint2: `${g} + ${k} = ${g + k}. ${g + k === m ? `That equals ${m}, so yes (1).` : `That is not ${m}, so no (0).`}` };
+    },
+    // Using variables to write and evaluate real-world expressions.
+    "6.EE.6": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      if (v === 0) {
+        const fee = ri(rng, 2, 9);
+        const rate = pick(rng, [2, 3, 4, 5, 6, 8]);
+        const h = ri(rng, 2, byLevel(d, 6, 10, 15));
+        return { prompt: `A ride costs $${fee} to start plus $${rate} per mile. The cost for m miles is ${fee} + ${rate}m. What is the cost for ${h} miles, in dollars?`, answer: fee + rate * h, hint1: "A variable stands for a number that can change. Replace m with the miles driven.", hint2: `${fee} + ${rate}(${h}) = ${fee} + ${rate * h} = ${fee + rate * h}.` };
+      }
+      if (v === 1) {
+        const p = pick(rng, [5, 10, 12, 15, 20, 25]);
+        const w = ri(rng, 3, byLevel(d, 8, 14, 24));
+        return { prompt: `A worker earns $${p} per hour. The pay for h hours is ${p}h. What is the pay for ${w} hours, in dollars?`, answer: p * w, hint1: "Replace h with the number of hours and multiply.", hint2: `${p} \xD7 ${w} = ${p * w}.` };
+      }
+      const total = ri(rng, 20, byLevel(d, 60, 120, 300));
+      const n = ri(rng, 2, 9);
+      const v2 = byLevel(d, 0, 1, 2);
+      const removed = ri(rng, 3, 15);
+      if (v2 === 0) return { prompt: `You have ${total} stickers and give away ${removed}. The number left is s ${MINUS} ${removed}, where s is the starting amount. What is it when s = ${total}?`, answer: total - removed, hint1: "Replace s with the starting amount.", hint2: `${total} ${MINUS} ${removed} = ${total - removed}.` };
+      return { prompt: `${n} friends share a bill of b dollars equally. Each pays b \xF7 ${n}. How many dollars does each pay when b = ${total * n}?`, answer: total, hint1: "Replace b with the bill and divide by the number of friends.", hint2: `${total * n} \xF7 ${n} = ${total}.` };
+    },
+    // Solve one-step equations x + p = q, px = q (nonnegative rational numbers).
+    "6.EE.7": (rng, d) => {
+      const v = byLevel(d, ri(rng, 0, 1), ri(rng, 0, 2), ri(rng, 1, 4));
+      if (v === 0) {
+        const x2 = ri(rng, 3, 40);
+        const p2 = ri(rng, 2, 25);
+        return { prompt: `Solve for x: x + ${p2} = ${x2 + p2}`, answer: x2, hint1: "Use the inverse operation. Subtract the same number from both sides to get x alone.", hint2: `x + ${p2} = ${x2 + p2}. Subtract ${p2} from both sides: x = ${x2 + p2} ${MINUS} ${p2} = ${x2}.` };
+      }
+      if (v === 1) {
+        const p2 = ri(rng, 2, 12);
+        const x2 = ri(rng, 2, 15);
+        return { prompt: `Solve for x: ${p2}x = ${p2 * x2}`, answer: x2, hint1: "Multiplication and division are inverses. Divide both sides by the coefficient.", hint2: `${p2}x = ${p2 * x2}. Divide both sides by ${p2}: x = ${p2 * x2} \xF7 ${p2} = ${x2}.` };
+      }
+      if (v === 2) {
+        const p2 = ri(rng, 2, 9);
+        const x2 = ri(rng, 3, 20);
+        return { prompt: `Solve for x: x \xF7 ${p2} = ${x2}`, answer: x2 * p2, hint1: "Undo division by multiplying both sides by the divisor.", hint2: `Multiply both sides by ${p2}: x = ${x2} \xD7 ${p2} = ${x2 * p2}.` };
+      }
+      if (v === 3) {
+        const x2 = r6(ri(rng, 11, 95) / 10);
+        const p2 = r6(ri(rng, 12, 89) / 10);
+        return { prompt: `Solve for x: x + ${fmt(p2)} = ${fmt(x2 + p2)}`, answer: agree(x2, r6(r6(x2 + p2) - p2), "decimal one-step"), hint1: "Subtract the same number from both sides.", hint2: `x = ${fmt(x2 + p2)} ${MINUS} ${fmt(p2)} = ${fmt(x2)}.` };
+      }
+      const p = pick(rng, [0.5, 1.5, 2.5, 0.2, 0.4, 1.2]);
+      const x = ri(rng, 2, 20);
+      return { prompt: `Solve for x: ${fmt(p)}x = ${fmt(p * x)}`, answer: agree(x, r6(r6(p * x) / p), "decimal coefficient"), hint1: "Divide both sides by the coefficient.", hint2: `x = ${fmt(p * x)} \xF7 ${fmt(p)} = ${x}.` };
+    },
+    // Inequalities: write, graph, and find solutions.
+    "6.EE.8": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      const p = ri(rng, 2, byLevel(d, 9, 14, 25));
+      const q = p + ri(rng, 3, byLevel(d, 12, 25, 50));
+      if (v === 0) return { prompt: `What is the smallest whole number that makes x + ${p} > ${q} true?`, answer: q - p + 1, hint1: "First find where x + p equals q. A value strictly greater than that works.", hint2: `x + ${p} = ${q} when x = ${q - p}. The inequality needs x > ${q - p}, so the smallest whole number is ${q - p + 1}.` };
+      if (v === 1) return { prompt: `What is the largest whole number that makes x + ${p} < ${q} true?`, answer: q - p - 1, hint1: "First find where x + p equals q. A value strictly less than that works.", hint2: `x + ${p} = ${q} when x = ${q - p}. The inequality needs x < ${q - p}, so the largest whole number is ${q - p - 1}.` };
+      if (v === 2) {
+        const k = ri(rng, 2, 9);
+        const lim = k * ri(rng, 3, 15) + ri(rng, 1, k - 1);
+        return { prompt: `What is the largest whole number x such that ${k}x < ${lim}?`, answer: Math.floor((lim - 1) / k), hint1: "Divide the limit by the coefficient, then check whether the answer is allowed to equal the limit.", hint2: `${lim} \xF7 ${k} is between ${Math.floor(lim / k)} and ${Math.floor(lim / k) + 1}. x must be less than that, so the largest whole number is ${Math.floor((lim - 1) / k)}.` };
+      }
+      const budget = ri(rng, 30, byLevel(d, 80, 150, 300));
+      const cost = ri(rng, 3, 9);
+      return { prompt: `Each ticket costs $${cost} and you have $${budget}. What is the greatest number of whole tickets you can buy? (Solve ${cost}t \u2264 ${budget}.)`, answer: Math.floor(budget / cost), hint1: "Divide the money by the cost. You can only buy whole tickets, so round down.", hint2: `${budget} \xF7 ${cost} is between ${Math.floor(budget / cost)} and ${Math.floor(budget / cost) + 1}, so you can buy ${Math.floor(budget / cost)} whole tickets.` };
+    },
+    // Two variables: independent and dependent, tables and equations.
+    "6.EE.9": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      const k = ri(rng, 2, byLevel(d, 6, 9, 15));
+      const x = ri(rng, 2, byLevel(d, 8, 12, 20));
+      if (v === 0) return { prompt: `The cost of x tickets is y = ${k}x dollars. Find y when x = ${x}.`, answer: k * x, hint1: "x is the independent variable. Substitute it to find the dependent variable y.", hint2: `y = ${k}(${x}) = ${k * x}.` };
+      if (v === 1) {
+        const c = ri(rng, 1, 9);
+        return { prompt: `A rule is y = ${k}x + ${c}. Find y when x = ${x}.`, answer: k * x + c, hint1: "Substitute x, multiply, then add.", hint2: `y = ${k}(${x}) + ${c} = ${k * x} + ${c} = ${k * x + c}.` };
+      }
+      if (v === 2) {
+        return { prompt: `In the equation y = ${k}x, y is ${k * x}. What is x?`, answer: x, hint1: "Undo the multiplication: divide y by the coefficient.", hint2: `x = ${k * x} \xF7 ${k} = ${x}.` };
+      }
+      const x2 = x + ri(rng, 1, 3);
+      const x3 = x2 + 1;
+      return { prompt: `A table follows y = ${k}x. When x = ${x}, y = ${k * x}. When x = ${x2}, y = ${k * x2}. What is y when x = ${x3}?`, answer: k * x3, hint1: "Use the rule from the table: y is x times the constant.", hint2: `Each y is ${k} times x, so y = ${k} \xD7 ${x3} = ${k * x3}.` };
+    }
+  };
+
+  // src/game/topics/geometry.ts
+  var even = (rng, lo, hi) => 2 * ri(rng, Math.ceil(lo / 2), Math.floor(hi / 2));
+  var GEOMETRY = {
+    // Area of triangles, parallelograms, trapezoids, composite polygons.
+    "6.G.1": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      const hi = byLevel(d, 10, 16, 30);
+      if (v === 0) {
+        const b = ri(rng, 3, hi);
+        const h2 = even(rng, 4, hi);
+        return { prompt: `A triangle has a base of ${b} units and a height of ${h2} units. What is its area, in square units?`, answer: agree(b * h2 / 2, b * (h2 / 2), "triangle area"), hint1: "A triangle is half of a parallelogram (or rectangle) with the same base and height. Area = \xBD \xD7 base \xD7 height.", hint2: `\xBD \xD7 ${b} \xD7 ${h2} = ${b * h2 / 2}.` };
+      }
+      if (v === 1) {
+        const b = ri(rng, 3, hi);
+        const h2 = ri(rng, 3, hi);
+        return { prompt: `A parallelogram has a base of ${b} units and a height of ${h2} units. What is its area, in square units?`, answer: b * h2, hint1: "A parallelogram can be cut and rearranged into a rectangle. Area = base \xD7 height. Use the perpendicular height, not the slanted side.", hint2: `${b} \xD7 ${h2} = ${b * h2}.` };
+      }
+      if (v === 2) {
+        const b1 = ri(rng, 3, hi);
+        const b2 = b1 + even(rng, 2, byLevel(d, 6, 10, 16));
+        const h2 = even(rng, 2, hi);
+        return { prompt: `A trapezoid has parallel sides of ${b1} and ${b2} units and a height of ${h2} units. What is its area, in square units?`, answer: agree((b1 + b2) * h2 / 2, (b1 + b2) * (h2 / 2), "trapezoid"), hint1: "Split the trapezoid into two triangles, or use the average of the two parallel sides: Area = \xBD \xD7 (b\u2081 + b\u2082) \xD7 h.", hint2: `\xBD \xD7 (${b1} + ${b2}) \xD7 ${h2} = \xBD \xD7 ${b1 + b2} \xD7 ${h2} = ${(b1 + b2) * h2 / 2}.` };
+      }
+      const w = ri(rng, 6, byLevel(d, 12, 18, 30));
+      const h = ri(rng, 6, byLevel(d, 12, 18, 30));
+      const cw = ri(rng, 2, w - 3);
+      const ch = ri(rng, 2, h - 3);
+      return { prompt: `An L-shaped room is a ${w} by ${h} rectangle with a ${cw} by ${ch} rectangle cut out of one corner. What is the area of the room, in square units?`, answer: w * h - cw * ch, hint1: "Find the area of the big rectangle, then subtract the area of the piece that was cut out.", hint2: `${w} \xD7 ${h} = ${w * h}. ${cw} \xD7 ${ch} = ${cw * ch}. ${w * h} ${MINUS} ${cw * ch} = ${w * h - cw * ch}.` };
+    },
+    // Volume of right rectangular prisms with fractional edge lengths.
+    "6.G.2": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      const edge = () => byLevel(d, pick(rng, [2, 3, 4, 5]), pick(rng, [1.5, 2.5, 3.5, 4, 6, 2]), pick(rng, [0.5, 1.5, 2.5, 3.5, 4.5, 1.2]));
+      const l = edge(), w = edge(), h = edge();
+      const V = agree(r6(l * w * h), r6(r6(l * w) * h), "volume");
+      if (v === 0) return { prompt: `A rectangular prism is ${fmt(l)} units long, ${fmt(w)} units wide and ${fmt(h)} units high. What is its volume, in cubic units?`, answer: V, hint1: "Volume of a rectangular prism = length \xD7 width \xD7 height. Edges can be fractions or decimals.", hint2: `${fmt(l)} \xD7 ${fmt(w)} = ${fmt(l * w)}, then ${fmt(l * w)} \xD7 ${fmt(h)} = ${fmt(V)}.` };
+      if (v === 1) {
+        const B = r6(l * w);
+        return { prompt: `The base of a prism has area ${fmt(B)} square units and the prism is ${fmt(h)} units high. What is its volume, in cubic units?`, answer: agree(r6(B * h), V, "B*h"), hint1: "Volume = (area of the base) \xD7 height.", hint2: `${fmt(B)} \xD7 ${fmt(h)} = ${fmt(V)}.` };
+      }
+      const a = ri(rng, 2, byLevel(d, 4, 6, 9));
+      const b = ri(rng, 2, byLevel(d, 4, 6, 9));
+      const c = ri(rng, 2, byLevel(d, 4, 6, 9));
+      const cubes = a * 2 * b * 2 * c * 2;
+      return { prompt: `A box is ${a} units long, ${b} units wide and ${c} units high. How many cubes with edges of \xBD unit will fill it?`, answer: cubes, hint1: "Each \xBD-unit cube has volume 1/8 cubic unit. Along each edge, two small cubes fit in every 1 unit.", hint2: `Cubes along each edge: ${a * 2}, ${b * 2}, ${c * 2}. ${a * 2} \xD7 ${b * 2} \xD7 ${c * 2} = ${cubes}.` };
+    },
+    // Polygons in the coordinate plane.
+    "6.G.3": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      const lim = byLevel(d, 5, 8, 12);
+      const x = ri(rng, -lim, 0);
+      const y = ri(rng, -lim, 0);
+      const w = ri(rng, 2, byLevel(d, 7, 10, 14));
+      const h = ri(rng, 2, byLevel(d, 7, 10, 14));
+      const pts = `(${fmt(x)}, ${fmt(y)}), (${fmt(x + w)}, ${fmt(y)}), (${fmt(x + w)}, ${fmt(y + h)}) and (${fmt(x)}, ${fmt(y + h)})`;
+      if (v === 0) return { prompt: `A rectangle has vertices ${pts}. What is its area?`, answer: w * h, hint1: "Use the coordinates to find the length and width: subtract the x-coordinates for one and the y-coordinates for the other.", hint2: `Width = ${fmt(x + w)} ${MINUS} (${fmt(x)}) = ${w}. Height = ${fmt(y + h)} ${MINUS} (${fmt(y)}) = ${h}. Area = ${w} \xD7 ${h} = ${w * h}.` };
+      if (v === 1) return { prompt: `A rectangle has vertices ${pts}. What is its perimeter?`, answer: 2 * (w + h), hint1: "Find the side lengths from the coordinates, then add all four sides.", hint2: `Sides: ${w}, ${h}, ${w}, ${h}. ${w} + ${h} + ${w} + ${h} = ${2 * (w + h)}.` };
+      const t = ri(rng, 3, byLevel(d, 8, 12, 16));
+      const ht = even(rng, 2, byLevel(d, 8, 12, 16));
+      return { prompt: `A triangle has vertices (${fmt(x)}, ${fmt(y)}), (${fmt(x + t)}, ${fmt(y)}) and (${fmt(x)}, ${fmt(y + ht)}). What is its area?`, answer: t * ht / 2, hint1: "The triangle has a horizontal side and a vertical side meeting at a right angle. Use \xBD \xD7 base \xD7 height.", hint2: `Base = ${t}, height = ${ht}. \xBD \xD7 ${t} \xD7 ${ht} = ${t * ht / 2}.` };
+    },
+    // Nets and surface area.
+    "6.G.4": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      const hi = byLevel(d, 6, 10, 15);
+      if (v === 0) {
+        const l = ri(rng, 2, hi), w = ri(rng, 2, hi), h = ri(rng, 2, hi);
+        const sa = 2 * (l * w + l * h + w * h);
+        return { prompt: `A rectangular prism is ${l} by ${w} by ${h}. What is its surface area, in square units?`, answer: sa, hint1: "Its net has 6 rectangles in 3 matching pairs. Find each face area, then add all six.", hint2: `2(${l}\xD7${w}) + 2(${l}\xD7${h}) + 2(${w}\xD7${h}) = ${2 * l * w} + ${2 * l * h} + ${2 * w * h} = ${sa}.` };
+      }
+      if (v === 1) {
+        const s2 = ri(rng, 2, hi);
+        return { prompt: `What is the surface area of a cube with edges of ${s2} units?`, answer: 6 * s2 * s2, hint1: "A cube has 6 identical square faces.", hint2: `One face: ${s2} \xD7 ${s2} = ${s2 * s2}. Six faces: 6 \xD7 ${s2 * s2} = ${6 * s2 * s2}.` };
+      }
+      const s = even(rng, 4, byLevel(d, 10, 16, 24));
+      const sl = ri(rng, 3, byLevel(d, 10, 14, 20));
+      const tri = s * sl / 2;
+      return { prompt: `A square pyramid has a base ${s} units on each side. Each of its 4 triangular faces has base ${s} and slant height ${sl}. What is the total surface area?`, answer: s * s + 4 * tri, hint1: "The net is one square plus four triangles. Find each area, then add. A triangle has area \xBD \xD7 base \xD7 height.", hint2: `Square: ${s} \xD7 ${s} = ${s * s}. One triangle: \xBD \xD7 ${s} \xD7 ${sl} = ${tri}. Four triangles: ${4 * tri}. Total: ${s * s} + ${4 * tri} = ${s * s + 4 * tri}.` };
+    }
+  };
+
+  // src/game/topics/number.ts
+  var FRAC_UNITS = [["cups of flour", "cup"], ["meters of ribbon", "meter"], ["pounds of trail mix", "pound"], ["liters of juice", "liter"]];
+  var NUMBER = {
+    // Divide fractions by fractions (whole-number or half answers so the answer is a clean number).
+    "6.NS.1": (rng, d) => {
+      const [num, den] = byLevel(d, [1, pick(rng, [2, 3, 4, 5, 6, 8])], [pick(rng, [1, 3]), pick(rng, [4, 8, 10, 12])], [pick(rng, [2, 3, 5]), pick(rng, [3, 4, 5, 6, 8])]);
+      const v = ri(rng, 0, 2);
+      if (v === 0) {
+        const whole = ri(rng, 2, byLevel(d, 6, 9, 12));
+        const ans2 = agree(whole / (num / den), whole * den / num, "whole \xF7 fraction");
+        if (!Number.isInteger(r6(ans2 * 2))) return NUMBER["6.NS.1"](rng, d);
+        const [what, unit] = pick(rng, FRAC_UNITS);
+        return {
+          prompt: `You have ${whole} ${what}. Each serving uses ${num}/${den} of a ${unit}. How many servings can you make?`,
+          answer: ans2,
+          hint1: "Dividing by a fraction is the same as multiplying by its reciprocal (flip the fraction).",
+          hint2: `${whole} \xF7 ${num}/${den} = ${whole} \xD7 ${den}/${num} = ${whole * den}/${num} = ${fmt(ans2)}.`
+        };
+      }
+      const m = ri(rng, 2, byLevel(d, 8, 12, 20));
+      const half = v === 2 && d !== "easy";
+      const ans = half ? m + 0.5 : m;
+      const dn = half ? 2 * den : den;
+      const dividendNum = half ? (2 * m + 1) * num : m * num;
+      const check = agree(dividendNum / dn / (num / den), ans, "fraction \xF7 fraction");
+      return {
+        prompt: `What is ${dividendNum}/${dn} \xF7 ${num}/${den}?`,
+        answer: check,
+        hint1: "To divide by a fraction, multiply by its reciprocal.",
+        hint2: `${dividendNum}/${dn} \xD7 ${den}/${num} = ${dividendNum * den}/${dn * num} = ${fmt(ans)}.`
+      };
+    },
+    // Multi-digit division with the standard algorithm.
+    "6.NS.2": (rng, d) => {
+      const dv = byLevel(d, ri(rng, 3, 9), ri(rng, 11, 29), ri(rng, 31, 89));
+      const q = byLevel(d, ri(rng, 40, 190), ri(rng, 120, 480), ri(rng, 210, 990));
+      const rem = ri(rng, 0, dv - 1);
+      const n = dv * q + rem;
+      const v = rem === 0 ? 0 : ri(rng, 0, 1);
+      const steps = `${n} \xF7 ${dv}: ${dv} \xD7 ${q} = ${dv * q}, and ${n} \u2212 ${dv * q} = ${rem}.`;
+      if (v === 0 || rem === 0) {
+        const exact2 = dv * q;
+        return { prompt: `${exact2} \xF7 ${dv} = ?`, answer: q, hint1: "Use long division: divide, multiply, subtract, bring down the next digit.", hint2: `${dv} \xD7 ${q} = ${exact2}, so ${exact2} \xF7 ${dv} = ${q}.` };
+      }
+      return {
+        prompt: `${n} \xF7 ${dv} has a whole-number quotient and a remainder. What is the remainder?`,
+        answer: rem,
+        hint1: "Use long division. The remainder is what is left after the last subtraction.",
+        hint2: `${steps} The remainder is ${rem}.`
+      };
+    },
+    // Fluently add, subtract, multiply and divide multi-digit decimals.
+    "6.NS.3": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      const places = byLevel(d, 1, 2, 3);
+      const scale = 10 ** places;
+      const big = byLevel(d, 99, 999, 9999);
+      const a = ri(rng, 11, big) / scale;
+      const b = ri(rng, 11, byLevel(d, 99, 999, 4999)) / scale;
+      if (v === 0) {
+        const ans = r6(a + b);
+        return { prompt: `${fmt(a)} + ${fmt(b)} = ?`, answer: ans, hint1: "Line up the decimal points, then add each place value.", hint2: `${fmt(a)} + ${fmt(b)} = ${fmt(ans)}.` };
+      }
+      if (v === 1) {
+        const hi = Math.max(a, b);
+        const lo = Math.min(a, b);
+        const ans = r6(hi - lo);
+        return { prompt: `${fmt(hi)} ${MINUS} ${fmt(lo)} = ?`, answer: ans, hint1: "Line up the decimal points, add zeros if needed, then subtract each place value.", hint2: `${fmt(hi)} ${MINUS} ${fmt(lo)} = ${fmt(ans)}.` };
+      }
+      if (v === 2) {
+        const x = ri(rng, 12, byLevel(d, 49, 99, 299)) / 10;
+        const y = byLevel(d, ri(rng, 2, 9), ri(rng, 12, 49) / 10, ri(rng, 12, 99) / 100);
+        const py = Number.isInteger(y) ? 0 : fmt(y).split(".")[1].length;
+        const xi = Math.round(x * 10);
+        const yi = Math.round(y * 10 ** py);
+        const ans = agree(r6(x * y), r6(xi * yi / 10 ** (1 + py)), "decimal product");
+        return {
+          prompt: `${fmt(x)} \xD7 ${fmt(y)} = ?`,
+          answer: ans,
+          hint1: "Multiply as if there were no decimal points, then count the decimal places in both factors to place the decimal in the product.",
+          hint2: `Ignore the decimals: ${xi} \xD7 ${yi} = ${xi * yi}. The factors have ${1 + py} decimal places in all, so the product is ${fmt(ans)}.`
+        };
+      }
+      const divisor = byLevel(d, pick(rng, [2, 4, 5, 8]), pick(rng, [0.5, 0.2, 0.4, 1.5, 2.5]), pick(rng, [0.25, 0.75, 1.2, 0.6, 1.6, 0.04]));
+      const q = byLevel(d, ri(rng, 3, 25), ri(rng, 4, 60), ri(rng, 5, 120));
+      const total = r6(divisor * q);
+      return {
+        prompt: `${fmt(total)} \xF7 ${fmt(divisor)} = ?`,
+        answer: agree(q, r6(total / divisor), "decimal quotient"),
+        hint1: "Move the decimal point the same number of places in both numbers until the divisor is a whole number, then divide.",
+        hint2: `${fmt(total)} \xF7 ${fmt(divisor)} = ${fmt(q)}, because ${fmt(divisor)} \xD7 ${fmt(q)} = ${fmt(total)}.`
+      };
+    },
+    // GCF, LCM, distributive property.
+    "6.NS.4": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      if (v === 0) {
+        const g2 = byLevel(d, ri(rng, 2, 6), ri(rng, 3, 9), ri(rng, 4, 14));
+        let a = ri(rng, 2, byLevel(d, 6, 9, 12));
+        let b = ri(rng, 2, byLevel(d, 6, 9, 12));
+        if (a === b) b += 1;
+        if (gcd(a, b) !== 1) {
+          a = 3;
+          b = 4 + ri(rng, 0, 1);
+        }
+        const A = a * g2, B = b * g2;
+        return { prompt: `What is the greatest common factor (GCF) of ${A} and ${B}?`, answer: agree(gcd(A, B), g2, "gcf"), hint1: "List the factors of both numbers. The GCF is the largest factor they share.", hint2: `${A} = ${g2} \xD7 ${a} and ${B} = ${g2} \xD7 ${b}, and ${a} and ${b} share no factor, so the GCF is ${g2}.` };
+      }
+      if (v === 1) {
+        const a = byLevel(d, ri(rng, 2, 6), ri(rng, 4, 12), ri(rng, 6, 18));
+        let b = byLevel(d, ri(rng, 3, 8), ri(rng, 5, 12), ri(rng, 8, 20));
+        if (a === b) b += 1;
+        const l = lcm(a, b);
+        return { prompt: `What is the least common multiple (LCM) of ${a} and ${b}?`, answer: agree(l, a * b / gcd(a, b), "lcm"), hint1: "List multiples of each number. The LCM is the smallest multiple they share.", hint2: `Multiples of ${a}: ${Array.from({ length: l / a }, (_, i) => a * (i + 1)).join(", ")}. The first one that is also a multiple of ${b} is ${l}.` };
+      }
+      if (v === 2) {
+        const g2 = byLevel(d, ri(rng, 2, 6), ri(rng, 3, 9), ri(rng, 4, 12));
+        let p2 = ri(rng, 2, 9);
+        let q2 = ri(rng, 2, 9);
+        if (p2 === q2) q2 += 1;
+        if (gcd(p2, q2) !== 1) {
+          p2 = 3;
+          q2 = 5;
+        }
+        return {
+          prompt: `Use the distributive property: ${g2 * p2} + ${g2 * q2} = ${g2}(? + ${q2}). What number goes in the ?`,
+          answer: p2,
+          hint1: "Factor out the greatest common factor of the two numbers, then write what is left in the parentheses.",
+          hint2: `The GCF of ${g2 * p2} and ${g2 * q2} is ${g2}. ${g2 * p2} = ${g2} \xD7 ${p2} and ${g2 * q2} = ${g2} \xD7 ${q2}, so ${g2 * p2} + ${g2 * q2} = ${g2}(${p2} + ${q2}).`
+        };
+      }
+      const g = byLevel(d, ri(rng, 2, 6), ri(rng, 3, 9), ri(rng, 4, 12));
+      const p = ri(rng, 2, 9);
+      const q = ri(rng, 2, 9);
+      return {
+        prompt: `${g * p} + ${g * q} = ${g}(${p} + ${q}). What is the value of ${p} + ${q}?`,
+        answer: p + q,
+        hint1: "The sum in the parentheses is the total of the two numbers that were factored.",
+        hint2: `${p} + ${q} = ${p + q}, and ${g} \xD7 ${p + q} = ${g * (p + q)}.`
+      };
+    },
+    // Positive and negative numbers in real-world contexts.
+    "6.NS.5": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      if (v === 0) {
+        const start = ri(rng, byLevel(d, -9, -20, -40), -2);
+        const up = ri(rng, 3, byLevel(d, 14, 30, 60));
+        return { prompt: `At sunrise the temperature is ${fmt(start)}\xB0F. It rises ${up} degrees by noon. What is the temperature at noon, in \xB0F?`, answer: start + up, hint1: "Rising means adding. Picture a number line and move to the right.", hint2: `${fmt(start)} + ${up} = ${fmt(start + up)}.` };
+      }
+      if (v === 1) {
+        const bal = ri(rng, 20, byLevel(d, 80, 200, 600));
+        const spend = bal + ri(rng, 5, byLevel(d, 30, 80, 250));
+        return { prompt: `Your account has ${money(bal)}. You spend ${money(spend)}. What is the new balance, in dollars? (A debt is negative.)`, answer: bal - spend, hint1: "Spending more than you have makes the balance negative.", hint2: `${bal} ${MINUS} ${spend} = ${fmt(bal - spend)}.` };
+      }
+      if (v === 2) {
+        const depth = ri(rng, 5, byLevel(d, 30, 120, 500));
+        return { prompt: `A submarine is ${depth} feet below sea level. Sea level is 0. What integer shows its elevation?`, answer: -depth, hint1: "Below sea level is negative.", hint2: `${depth} feet below sea level is ${fmt(-depth)}.` };
+      }
+      const n = ri(rng, 4, byLevel(d, 20, 60, 150));
+      return { prompt: `What is the opposite of ${fmt(-n)}?`, answer: n, hint1: "Opposites are the same distance from 0 on opposite sides.", hint2: `The opposite of ${fmt(-n)} is ${n}.` };
+    },
+    // Number line, opposites, quadrants and reflections.
+    "6.NS.6": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      const lim = byLevel(d, 6, 9, 15);
+      const x = pick(rng, [-1, 1]) * ri(rng, 1, lim);
+      const y = pick(rng, [-1, 1]) * ri(rng, 1, lim);
+      if (v === 0) {
+        const quad = x > 0 && y > 0 ? 1 : x < 0 && y > 0 ? 2 : x < 0 && y < 0 ? 3 : 4;
+        return { prompt: `In which quadrant (1, 2, 3 or 4) is the point (${fmt(x)}, ${fmt(y)})?`, answer: quad, hint1: "Quadrants are numbered counterclockwise from the top right: (+,+) is 1, (\u2212,+) is 2, (\u2212,\u2212) is 3, (+,\u2212) is 4.", hint2: `x is ${x > 0 ? "positive" : "negative"} and y is ${y > 0 ? "positive" : "negative"}, so the point is in quadrant ${quad}.` };
+      }
+      if (v === 1) {
+        const axis = pick(rng, ["x", "y"]);
+        if (axis === "x") return { prompt: `The point (${fmt(x)}, ${fmt(y)}) is reflected across the x-axis. What is the y-coordinate of the new point?`, answer: -y, hint1: "A reflection across the x-axis changes the sign of the y-coordinate and keeps x the same.", hint2: `(${fmt(x)}, ${fmt(y)}) becomes (${fmt(x)}, ${fmt(-y)}), so the y-coordinate is ${fmt(-y)}.` };
+        return { prompt: `The point (${fmt(x)}, ${fmt(y)}) is reflected across the y-axis. What is the x-coordinate of the new point?`, answer: -x, hint1: "A reflection across the y-axis changes the sign of the x-coordinate and keeps y the same.", hint2: `(${fmt(x)}, ${fmt(y)}) becomes (${fmt(-x)}, ${fmt(y)}), so the x-coordinate is ${fmt(-x)}.` };
+      }
+      return { prompt: `What is the opposite of the opposite of ${fmt(x)}?`, answer: x, hint1: "Taking the opposite twice returns you to where you started.", hint2: `The opposite of ${fmt(x)} is ${fmt(-x)}, and the opposite of ${fmt(-x)} is ${fmt(x)}.` };
+    },
+    // Ordering, absolute value, comparing in context.
+    "6.NS.7": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      const lim = byLevel(d, 12, 40, 120);
+      if (v === 0) {
+        const n = pick(rng, [-1, 1]) * ri(rng, 2, lim);
+        return { prompt: `What is the absolute value of ${fmt(n)}? (That is, |${fmt(n)}|.)`, answer: Math.abs(n), hint1: "Absolute value is the distance from 0 on the number line, so it is never negative.", hint2: `${fmt(n)} is ${Math.abs(n)} units from 0, so |${fmt(n)}| = ${Math.abs(n)}.` };
+      }
+      if (v === 1) {
+        const a = -ri(rng, 3, lim);
+        const b = -ri(rng, 3, lim);
+        if (a === b) return NUMBER["6.NS.7"](rng, d);
+        const deeper = Math.min(a, b);
+        const shallower = Math.max(a, b);
+        return { prompt: `Diver A is at ${fmt(a)} feet and Diver B is at ${fmt(b)} feet. How many feet higher is the diver who is closer to the surface?`, answer: shallower - deeper, hint1: "Compare distances on a number line. The one closer to 0 is higher.", hint2: `${fmt(shallower)} is higher than ${fmt(deeper)}. The gap is ${fmt(shallower)} ${MINUS} (${fmt(deeper)}) = ${shallower - deeper}.` };
+      }
+      if (v === 2) {
+        const xs = shuffled(rng, Array.from(new Set(Array.from({ length: 5 }, () => pick(rng, [-1, 1]) * ri(rng, 1, lim)))));
+        if (xs.length < 4) return NUMBER["6.NS.7"](rng, d);
+        const sorted = sortNum(xs);
+        return { prompt: `Put these in order from least to greatest: ${xs.map(fmt).join(", ")}. What is the second number in the ordered list?`, answer: sorted[1], hint1: "On a number line, numbers farther left are smaller. Negatives with a larger absolute value are smaller.", hint2: `In order: ${sorted.map(fmt).join(", ")}. The second one is ${fmt(sorted[1])}.` };
+      }
+      const lo = ri(rng, -lim, -2);
+      const hi = ri(rng, 2, lim);
+      return { prompt: `How many integers are there from ${fmt(lo)} to ${fmt(hi)}, counting both ends?`, answer: hi - lo + 1, hint1: "Count the distance from the lower end to the upper end, then add 1 to include both ends.", hint2: `${hi} ${MINUS} (${fmt(lo)}) = ${hi - lo}, and ${hi - lo} + 1 = ${hi - lo + 1}.` };
+    },
+    // Distances on the coordinate plane (same x or same y).
+    "6.NS.8": (rng, d) => {
+      const lim = byLevel(d, 6, 9, 15);
+      const v = ri(rng, 0, 2);
+      const pt = () => pick(rng, [-1, 1]) * ri(rng, 1, lim);
+      if (v === 0) {
+        const x = pt();
+        const y12 = pt();
+        let y2 = pt();
+        if (y2 === y12) y2 = y12 + 3;
+        const dist = Math.abs(y12 - y2);
+        return { prompt: `Point A is at (${fmt(x)}, ${fmt(y12)}) and point B is at (${fmt(x)}, ${fmt(y2)}). How far apart are A and B?`, answer: dist, hint1: "The points share an x-coordinate, so find the distance between the y-coordinates. Use absolute values if the signs differ.", hint2: `|${fmt(y12)} ${MINUS} (${fmt(y2)})| = ${dist}.` };
+      }
+      if (v === 1) {
+        const y = pt();
+        const x12 = pt();
+        let x2 = pt();
+        if (x2 === x12) x2 = x12 + 4;
+        const dist = Math.abs(x12 - x2);
+        return { prompt: `Point P is at (${fmt(x12)}, ${fmt(y)}) and point Q is at (${fmt(x2)}, ${fmt(y)}). How far apart are P and Q?`, answer: dist, hint1: "The points share a y-coordinate, so find the distance between the x-coordinates.", hint2: `|${fmt(x12)} ${MINUS} (${fmt(x2)})| = ${dist}.` };
+      }
+      const x1 = pt();
+      const y1 = pt();
+      const w = ri(rng, 2, byLevel(d, 7, 10, 14));
+      const h = ri(rng, 2, byLevel(d, 7, 10, 14));
+      return {
+        prompt: `A rectangle has corners at (${fmt(x1)}, ${fmt(y1)}), (${fmt(x1 + w)}, ${fmt(y1)}), (${fmt(x1 + w)}, ${fmt(y1 + h)}) and (${fmt(x1)}, ${fmt(y1 + h)}). What is its perimeter?`,
+        answer: 2 * (w + h),
+        hint1: "Find the length and width from the coordinates, then add all four sides.",
+        hint2: `Width: |${fmt(x1 + w)} ${MINUS} (${fmt(x1)})| = ${w}. Height: |${fmt(y1 + h)} ${MINUS} (${fmt(y1)})| = ${h}. Perimeter: 2 \xD7 (${w} + ${h}) = ${2 * (w + h)}.`
+      };
+    }
+  };
+
+  // src/game/topics/ratios.ts
+  var PAIRS = [["cats", "dogs"], ["red marbles", "blue marbles"], ["girls", "boys"], ["apples", "oranges"], ["guitars", "drums"], ["pens", "pencils"]];
+  var ITEMS = [["notebook", "notebooks"], ["granola bar", "granola bars"], ["pencil", "pencils"], ["sticker pack", "sticker packs"], ["juice box", "juice boxes"], ["ticket", "tickets"]];
+  var RATIOS = {
+    "6.RP.1": (rng, d) => {
+      const [x, y] = pick(rng, PAIRS);
+      const [lo, hi, kLo, kHi] = byLevel(d, [1, 6, 2, 4], [2, 9, 3, 9], [3, 12, 5, 15]);
+      const [a, b] = coprimePair(rng, lo, hi);
+      const k = ri(rng, kLo, kHi);
+      const A = a * k;
+      const B = b * k;
+      const g = agree(gcd(A, B), k, "gcd");
+      const v = ri(rng, 0, 2);
+      const steps = `The greatest common factor of ${A} and ${B} is ${g}. ${A} \xF7 ${g} = ${a} and ${B} \xF7 ${g} = ${b}, so the ratio is ${a}:${b}.`;
+      if (v === 0) return { prompt: `The ratio of ${x} to ${y} is ${A}:${B}. Written in simplest form, what is the second number?`, answer: b, hint1: "Divide both numbers by their greatest common factor to write a ratio in simplest form.", hint2: steps };
+      if (v === 1) return { prompt: `There are ${A} ${x} and ${B} ${y}. In simplest form the ratio of ${x} to ${y} is a:b. What is a?`, answer: a, hint1: "Divide both numbers by their greatest common factor to write a ratio in simplest form.", hint2: steps };
+      const W = Math.min(A, B);
+      const T = Math.max(A, B);
+      return {
+        prompt: `A team won ${W} of the ${T} games it played. In simplest form, the ratio of wins to games played is a:b. What is b?`,
+        answer: T / g,
+        hint1: "Wins to games played compares a part to the whole. Divide both numbers by their greatest common factor.",
+        hint2: `The greatest common factor of ${W} and ${T} is ${g}. ${W} \xF7 ${g} = ${W / g} and ${T} \xF7 ${g} = ${T / g}, so the ratio is ${W / g}:${T / g}.`
+      };
+    },
+    "6.RP.2": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      if (v === 0) {
+        const [one, many] = pick(rng, ITEMS);
+        const n = byLevel(d, ri(rng, 2, 6), ri(rng, 3, 12), ri(rng, 4, 15));
+        const cents = byLevel(d, ri(rng, 2, 9) * 100, pick(rng, [75, 125, 150, 225, 250, 325, 450]), ri(rng, 21, 95) * 5 + ri(rng, 1, 3) * 100);
+        const p = cents / 100;
+        const total = r6(p * n);
+        return {
+          prompt: `${n} ${many} cost ${money(total)}. How many dollars does 1 ${one} cost?`,
+          answer: agree(p, r6(total / n), "unit price"),
+          hint1: "A unit rate compares to 1 unit. Divide the total cost by the number of items.",
+          hint2: `${money(total)} \xF7 ${n} = ${money(p)}.`
+        };
+      }
+      if (v === 1) {
+        const h = byLevel(d, ri(rng, 2, 6), ri(rng, 3, 9), pick(rng, [2.5, 3.5, 4.5, 5.5, 7.5]));
+        const s = byLevel(d, ri(rng, 20, 60), ri(rng, 35, 70), ri(rng, 6, 18) * 4);
+        const dist = r6(s * h);
+        return {
+          prompt: `A car travels ${fmt(dist)} miles in ${fmt(h)} hours at a constant speed. How many miles does it travel in 1 hour?`,
+          answer: agree(s, r6(dist / h), "speed"),
+          hint1: "The unit rate is miles per hour. Divide the distance by the time.",
+          hint2: `${fmt(dist)} \xF7 ${fmt(h)} = ${fmt(s)} miles per hour.`
+        };
+      }
+      const m = byLevel(d, ri(rng, 2, 6), ri(rng, 3, 10), ri(rng, 4, 12));
+      const w = byLevel(d, ri(rng, 5, 15), ri(rng, 12, 40), ri(rng, 25, 85) / 5);
+      const words = r6(w * m);
+      return {
+        prompt: `A student types ${fmt(words)} words in ${m} minutes. How many words is that per minute?`,
+        answer: agree(w, r6(words / m), "rate"),
+        hint1: "A rate per minute compares to 1 minute. Divide the words by the minutes.",
+        hint2: `${fmt(words)} \xF7 ${m} = ${fmt(w)} words per minute.`
+      };
+    },
+    "6.RP.3a": (rng, d) => {
+      const [lo, hi, mLo, mHi] = byLevel(d, [1, 5, 2, 4], [2, 9, 3, 6], [3, 12, 4, 9]);
+      const [a, b] = coprimePair(rng, lo, hi);
+      const m = ri(rng, mLo, mHi);
+      const v = ri(rng, 0, 3);
+      if (v === 0) {
+        return { prompt: `The ratios ${a}:${b} and ${a * m}:? are equivalent. What is the missing number?`, answer: agree(b * m, a * m * b / a, "ratio"), hint1: "Equivalent ratios come from multiplying both numbers by the same number.", hint2: `${a} \xD7 ${m} = ${a * m}, so multiply ${b} by ${m} too: ${b} \xD7 ${m} = ${b * m}.` };
+      }
+      if (v === 1) {
+        return { prompt: `The ratios ${a}:${b} and ?:${b * m} are equivalent. What is the missing number?`, answer: agree(a * m, b * m * a / b, "ratio"), hint1: "Equivalent ratios come from multiplying both numbers by the same number.", hint2: `${b} \xD7 ${m} = ${b * m}, so multiply ${a} by ${m} too: ${a} \xD7 ${m} = ${a * m}.` };
+      }
+      if (v === 2) {
+        return {
+          prompt: `Ratio table: ${a}:${b}, ${2 * a}:${2 * b}, ${3 * a}:${3 * b}, ${m + 3}:?  Wait. What goes in the missing spot if the first number is ${a * (m + 3)}? (Second number of the row ${a * (m + 3)}:?)`.replace(/Ratio table.*$/, `In a ratio table the rows are ${a}:${b}, ${2 * a}:${2 * b}, ${3 * a}:${3 * b}. The row that starts with ${a * (m + 3)} has what second number?`),
+          answer: b * (m + 3),
+          hint1: "Every row is the first row multiplied by the same number.",
+          hint2: `${a} \xD7 ${m + 3} = ${a * (m + 3)}, so the second number is ${b} \xD7 ${m + 3} = ${b * (m + 3)}.`
+        };
+      }
+      return { prompt: `${a * m}:${b * m} is equivalent to ${a}:?. What is the missing number?`, answer: agree(b, a * m * b * m / (a * m * m), "scale down"), hint1: "To find a simpler equivalent ratio, divide both numbers by the same number.", hint2: `${a * m} \xF7 ${m} = ${a}, so divide ${b * m} by ${m} too: ${b * m} \xF7 ${m} = ${b}.` };
+    },
+    "6.RP.3b": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      if (v === 0) {
+        const [one, many] = pick(rng, [["pound", "pounds of apples"], ["pound", "pounds of grapes"], ["gallon", "gallons of paint"], ["bag", "bags of rice"]]);
+        const n1 = byLevel(d, ri(rng, 2, 5), ri(rng, 3, 8), ri(rng, 4, 12));
+        const n2 = n1 + byLevel(d, ri(rng, 1, 4), ri(rng, 2, 7), ri(rng, 3, 10));
+        const unit = byLevel(d, ri(rng, 2, 8), pick(rng, [1.5, 2.5, 3.5, 4.25, 2.75]), pick(rng, [1.25, 2.4, 3.15, 4.8, 5.35]));
+        const c1 = r6(unit * n1);
+        const c2 = r6(unit * n2);
+        return {
+          prompt: `${n1} ${many} cost ${money(c1)}. At the same price, how many dollars do ${n2} ${many} cost?`,
+          answer: agree(c2, r6(c1 / n1 * n2), "price"),
+          hint1: "Find the cost of 1 first (the unit rate). Then multiply by the new amount.",
+          hint2: `${money(c1)} \xF7 ${n1} = ${money(unit)} for 1 ${one}. Then ${money(unit)} \xD7 ${n2} = ${money(c2)}.`
+        };
+      }
+      if (v === 1) {
+        const h1 = byLevel(d, ri(rng, 2, 4), ri(rng, 3, 6), ri(rng, 4, 8));
+        const h2 = h1 + byLevel(d, ri(rng, 1, 3), ri(rng, 2, 5), ri(rng, 3, 7));
+        const s = byLevel(d, ri(rng, 10, 40), ri(rng, 12, 60), ri(rng, 15, 75));
+        const d1 = s * h1;
+        const d2 = s * h2;
+        return {
+          prompt: `A cyclist rides ${d1} miles in ${h1} hours at a constant speed. How many miles does the cyclist ride in ${h2} hours?`,
+          answer: agree(d2, d1 / h1 * h2, "distance"),
+          hint1: "Find the speed (miles per hour) first, then multiply by the new time.",
+          hint2: `${d1} \xF7 ${h1} = ${s} miles per hour. Then ${s} \xD7 ${h2} = ${d2} miles.`
+        };
+      }
+      const r = byLevel(d, ri(rng, 5, 12), ri(rng, 8, 20), ri(rng, 12, 35));
+      const t1 = byLevel(d, ri(rng, 2, 5), ri(rng, 3, 8), ri(rng, 4, 9));
+      const t2 = t1 + byLevel(d, ri(rng, 2, 6), ri(rng, 3, 9), ri(rng, 4, 12));
+      return {
+        prompt: `A printer prints ${r * t1} pages in ${t1} minutes. How many minutes will it take to print ${r * t2} pages at the same rate?`,
+        answer: agree(t2, r * t2 / (r * t1 / t1), "time"),
+        hint1: "Find the pages per minute first. Then divide the new number of pages by that rate.",
+        hint2: `${r * t1} \xF7 ${t1} = ${r} pages per minute. Then ${r * t2} \xF7 ${r} = ${t2} minutes.`
+      };
+    },
+    "6.RP.3c": (rng, d) => {
+      const pcts = byLevel(d, [10, 20, 25, 50], [5, 15, 30, 40, 60, 75, 80], [8, 12, 35, 45, 65, 85, 90, 95]);
+      const p = pick(rng, pcts);
+      const step = 100 / gcd(100, p);
+      const N = step * ri(rng, 1, Math.max(1, Math.floor(byLevel(d, 200, 400, 600) / step)));
+      const part = N * p / 100;
+      const v = ri(rng, 0, 3);
+      if (v === 0) {
+        return { prompt: `What is ${p}% of ${N}?`, answer: agree(part, p / 100 * N, "percent"), hint1: "A percent is a rate per 100. Write the percent as a fraction out of 100, then multiply.", hint2: `${p}% = ${p}/100. ${N} \xD7 ${p} \xF7 100 = ${fmt(part)}.` };
+      }
+      if (v === 1) {
+        return { prompt: `${fmt(part)} is ${p}% of what number?`, answer: agree(N, part / (p / 100), "whole"), hint1: "If the part is p% of the whole, divide the part by p/100 to find the whole.", hint2: `${p}% means ${p}/100. ${fmt(part)} \xF7 ${p / 100} = ${N}.`.replace(`${p / 100} =`, `${r6(p / 100)} =`) };
+      }
+      if (v === 2) {
+        return { prompt: `What percent of ${N} is ${fmt(part)}? (Type just the number.)`, answer: agree(p, part / N * 100, "percent of"), hint1: "Divide the part by the whole, then multiply by 100 to get a percent.", hint2: `${fmt(part)} \xF7 ${N} = ${r6(part / N)}. ${r6(part / N)} \xD7 100 = ${p}%.` };
+      }
+      return {
+        prompt: `A jacket costs ${money(N)}. It is on sale for ${p}% off. How many dollars is the discount?`,
+        answer: agree(part, N - (N - part), "discount"),
+        hint1: "The discount is the percent off, taken of the original price.",
+        hint2: `${p}% of ${N} = ${N} \xD7 ${p}/100 = ${money(part)}.`
+      };
+    },
+    "6.RP.3d": (rng, d) => {
+      const units = [
+        { big: "feet", small: "inches", f: 12 },
+        { big: "yards", small: "feet", f: 3 },
+        { big: "pounds", small: "ounces", f: 16 },
+        { big: "gallons", small: "quarts", f: 4 },
+        { big: "quarts", small: "pints", f: 2 },
+        { big: "pints", small: "cups", f: 2 },
+        { big: "kilometers", small: "meters", f: 1e3 },
+        { big: "meters", small: "centimeters", f: 100 },
+        { big: "centimeters", small: "millimeters", f: 10 },
+        { big: "kilograms", small: "grams", f: 1e3 },
+        { big: "liters", small: "milliliters", f: 1e3 },
+        { big: "hours", small: "minutes", f: 60 },
+        { big: "minutes", small: "seconds", f: 60 }
+      ];
+      const chains = [
+        { big: "yards", small: "inches", f: 36, via: "1 yard = 3 feet and 1 foot = 12 inches, so 1 yard = 36 inches" },
+        { big: "gallons", small: "cups", f: 16, via: "1 gallon = 4 quarts, 1 quart = 2 pints and 1 pint = 2 cups, so 1 gallon = 16 cups" },
+        { big: "hours", small: "seconds", f: 3600, via: "1 hour = 60 minutes and 1 minute = 60 seconds, so 1 hour = 3,600 seconds" },
+        { big: "kilometers", small: "centimeters", f: 1e5, via: "1 kilometer = 1,000 meters and 1 meter = 100 centimeters, so 1 kilometer = 100,000 centimeters" }
+      ];
+      const useChain = d === "hard" && ri(rng, 0, 2) === 0;
+      const u = useChain ? pick(rng, chains) : pick(rng, units);
+      const via = useChain ? u.via : `1 ${u.big.replace(/s$/, "")} = ${u.f} ${u.small}`;
+      const bigVals = byLevel(d, [2, 3, 4, 5, 6, 8, 10], [1.5, 2.5, 3, 4.5, 6, 7.5, 12], [0.5, 0.25, 2.25, 3.5, 4.75, 7.25, 9.5]);
+      const v = useChain ? pick(rng, [2, 3, 5, 0.5, 1.5]) : pick(rng, bigVals);
+      const small = r6(v * u.f);
+      if (d !== "easy" && ri(rng, 0, 1) === 1 && Number.isInteger(small) && small < 1e5) {
+        return { prompt: `Convert ${fmt(small)} ${u.small} to ${u.big}.`, answer: agree(v, small / u.f, "convert"), hint1: "Going from a smaller unit to a larger unit, divide.", hint2: `${via}. ${fmt(small)} \xF7 ${fmt(u.f)} = ${fmt(v)}.` };
+      }
+      return { prompt: `Convert ${fmt(v)} ${u.big} to ${u.small}.`, answer: agree(small, v * u.f, "convert"), hint1: "Going from a larger unit to a smaller unit, multiply.", hint2: `${via}. ${fmt(v)} \xD7 ${fmt(u.f)} = ${fmt(small)}.` };
+    }
+  };
+
+  // src/game/topics/stats.ts
+  var STATISTICAL = [
+    "How many pets does each student in our school have?",
+    "How tall are the sixth graders in our school?",
+    "How many minutes does each student spend on homework each night?",
+    "What are the prices of cereal at the stores in town?",
+    "How many text messages do students send in a day?",
+    "How long does it take students to get to school?"
+  ];
+  var NOT_STATISTICAL = [
+    "How old is our principal?",
+    "How many students are in my math class today?",
+    "What is the height of the tallest tree in the park?",
+    "How many pages are in this book?",
+    "What time does the school bell ring?",
+    "How much does my backpack weigh?"
+  ];
+  function data(rng, n, lo, hi) {
+    return Array.from({ length: n }, () => ri(rng, lo, hi));
+  }
+  var STATS = {
+    // Recognize statistical questions.
+    "6.SP.1": (rng, d) => {
+      const total = byLevel(d, 4, 5, 6);
+      const k = ri(rng, 1, total - 1);
+      const picked = [...shuffled(rng, STATISTICAL).slice(0, k).map((q) => [q, true]), ...shuffled(rng, NOT_STATISTICAL).slice(0, total - k).map((q) => [q, false])];
+      const mixed = shuffled(rng, picked);
+      const count = mixed.filter((m) => m[1]).length;
+      return {
+        prompt: `A statistical question expects answers that vary. How many of these are statistical questions? ${mixed.map((m, i) => `(${i + 1}) ${m[0]}`).join(" ")}`,
+        answer: agree(count, k, "statistical count"),
+        hint1: "A statistical question anticipates variability in the data. If everyone would get the same single answer, it is not statistical.",
+        hint2: `Statistical: ${mixed.map((m, i) => m[1] ? i + 1 : 0).filter(Boolean).join(", ")}. The others have one fixed answer. So the count is ${count}.`
+      };
+    },
+    // Describe a distribution: range, spread, center.
+    "6.SP.2": (rng, d) => {
+      const n = byLevel(d, 6, 8, 10);
+      const xs = data(rng, n, byLevel(d, 1, 5, 10), byLevel(d, 20, 60, 120));
+      const s = sortNum(xs);
+      const v = ri(rng, 0, 1);
+      if (v === 0) return { prompt: `Here are the data values: ${xs.join(", ")}. What is the range (greatest minus least)?`, answer: s[n - 1] - s[0], hint1: "The range tells how spread out the data are: greatest value minus least value.", hint2: `Greatest = ${s[n - 1]}, least = ${s[0]}. ${s[n - 1]} ${MINUS} ${s[0]} = ${s[n - 1] - s[0]}.` };
+      return { prompt: `Here are the data values: ${xs.join(", ")}. What is the median?`, answer: median(s), hint1: "Put the values in order. The median is the middle value, or the mean of the two middle values when there is an even number.", hint2: `In order: ${s.join(", ")}. ${n % 2 ? `The middle value is ${median(s)}.` : `The two middle values are ${s[n / 2 - 1]} and ${s[n / 2]}, and their mean is ${fmt(median(s))}.`}` };
+    },
+    // Measures of center (mean, median) and variation.
+    "6.SP.3": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      const n = byLevel(d, 4, 5, 6);
+      if (v === 0) {
+        const mean = ri(rng, 4, byLevel(d, 12, 30, 80));
+        const xs2 = Array.from({ length: n }, () => mean);
+        let spread = ri(rng, 1, byLevel(d, 3, 6, 12));
+        for (let i = 0; i + 1 < n; i += 2) {
+          xs2[i] += spread;
+          xs2[i + 1] -= spread;
+          spread = ri(rng, 1, byLevel(d, 3, 6, 12));
+        }
+        const ans = agree(sum(xs2) / n, mean, "mean");
+        return { prompt: `Find the mean of ${shuffled(rng, xs2).join(", ")}.`, answer: ans, hint1: "The mean is the amount each value would be if they were all shared equally: add them, then divide by how many there are.", hint2: `${xs2.join(" + ")} = ${sum(xs2)}. ${sum(xs2)} \xF7 ${n} = ${mean}.` };
+      }
+      if (v === 1) {
+        const mean = ri(rng, 6, byLevel(d, 20, 50, 90));
+        const xs2 = data(rng, n - 1, Math.max(1, mean - 6), mean + 6);
+        const missing = mean * n - sum(xs2);
+        if (missing < 0) return STATS["6.SP.3"](rng, d);
+        return { prompt: `The mean of ${n} numbers is ${mean}. The first ${n - 1} numbers are ${xs2.join(", ")}. What is the last number?`, answer: missing, hint1: "The total of all the numbers is the mean times how many there are. Subtract the numbers you know.", hint2: `Total = ${mean} \xD7 ${n} = ${mean * n}. Known: ${sum(xs2)}. Missing: ${mean * n} ${MINUS} ${sum(xs2)} = ${missing}.` };
+      }
+      const xs = data(rng, n + 2, 3, byLevel(d, 20, 50, 90));
+      const s = sortNum(xs);
+      return { prompt: `The median of the data ${xs.join(", ")} is a measure of center. What is it?`, answer: median(s), hint1: "Order the numbers from least to greatest, then find the middle.", hint2: `In order: ${s.join(", ")}. The median is ${fmt(median(s))}.` };
+    },
+    // Displays: dot plots, histograms, box plots (five-number summary).
+    "6.SP.4": (rng, d) => {
+      const v = ri(rng, 0, 2);
+      if (v === 0) {
+        const n = byLevel(d, 7, 9, 11);
+        const xs = sortNum(data(rng, n, 2, byLevel(d, 30, 60, 100)));
+        const [q12, , q32] = quartiles(xs);
+        return { prompt: `The data are ${xs.join(", ")}. In a box plot, the box runs from the first quartile (Q1) to the third quartile (Q3). What is Q3 ${MINUS} Q1 (the interquartile range)?`, answer: r6(q32 - q12), hint1: "Split the ordered data at the median. Q1 is the median of the lower half and Q3 is the median of the upper half. Leave out the median itself when the count is odd.", hint2: `Q1 = ${fmt(q12)} and Q3 = ${fmt(q32)}. ${fmt(q32)} ${MINUS} ${fmt(q12)} = ${fmt(q32 - q12)}.` };
+      }
+      if (v === 1) {
+        const bins = byLevel(d, 4, 5, 6);
+        const counts = data(rng, bins, 1, byLevel(d, 7, 10, 15));
+        const lo = ri(rng, 0, 4) * 10;
+        const labels = counts.map((c, i) => `${lo + i * 10}-${lo + i * 10 + 9}: ${c}`);
+        const pickBin = ri(rng, 1, bins - 1);
+        return { prompt: `A histogram shows how many students scored in each range. ${labels.join("; ")}. How many students scored ${lo + 10 * pickBin} or higher?`, answer: sum(counts.slice(pickBin)), hint1: "Add the heights of the bars for every range that is at or above the score.", hint2: `Bars from ${lo + 10 * pickBin} up: ${counts.slice(pickBin).join(" + ")} = ${sum(counts.slice(pickBin))}.` };
+      }
+      const min = ri(rng, 2, 20);
+      const q1 = min + ri(rng, 3, 15);
+      const med = q1 + ri(rng, 2, 15);
+      const q3 = med + ri(rng, 2, 15);
+      const max = q3 + ri(rng, 3, 20);
+      return { prompt: `A box plot has minimum ${min}, Q1 ${q1}, median ${med}, Q3 ${q3} and maximum ${max}. What is the interquartile range?`, answer: q3 - q1, hint1: "The interquartile range (IQR) is Q3 minus Q1. It is the width of the box.", hint2: `${q3} ${MINUS} ${q1} = ${q3 - q1}.` };
+    },
+    // Summarize numerical data: number of observations, mean, MAD, effects of outliers.
+    "6.SP.5": (rng, d) => {
+      const v = ri(rng, 0, 3);
+      if (v === 0) {
+        const vals = [ri(rng, 1, 5), ri(rng, 6, 9), ri(rng, 10, 14)];
+        const counts = [ri(rng, 1, 6), ri(rng, 1, 6), ri(rng, 1, 6)];
+        const total = sum(counts);
+        return { prompt: `A frequency table: the value ${vals[0]} appears ${counts[0]} times, ${vals[1]} appears ${counts[1]} times and ${vals[2]} appears ${counts[2]} times. How many observations are there in all?`, answer: total, hint1: "The number of observations is the total of all the frequencies.", hint2: `${counts.join(" + ")} = ${total}.` };
+      }
+      if (v === 1) {
+        const n2 = byLevel(d, 4, 4, 8);
+        const mean = ri(rng, 16, byLevel(d, 30, 50, 90));
+        const xs2 = Array.from({ length: n2 }, () => mean);
+        for (let i = 0; i + 1 < n2; i += 2) {
+          const sp = ri(rng, 1, byLevel(d, 4, 8, 15));
+          xs2[i] += sp;
+          xs2[i + 1] -= sp;
+        }
+        const mad = sum(xs2.map((x) => Math.abs(x - mean))) / n2;
+        return { prompt: `The data are ${shuffled(rng, xs2).join(", ")}. The mean is ${mean}. What is the mean absolute deviation (MAD)? (The average distance of the values from the mean.)`, answer: r6(mad), hint1: "Find how far each value is from the mean (always positive), then find the mean of those distances.", hint2: `Distances: ${xs2.map((x) => Math.abs(x - mean)).join(", ")}. Sum = ${sum(xs2.map((x) => Math.abs(x - mean)))}. Divide by ${n2}: ${fmt(mad)}.` };
+      }
+      if (v === 2) {
+        const n2 = byLevel(d, 4, 5, 6);
+        const m1 = ri(rng, 8, byLevel(d, 20, 40, 60));
+        const xs2 = Array.from({ length: n2 }, () => m1);
+        for (let i = 0; i + 1 < n2; i += 2) {
+          const sp = ri(rng, 1, 6);
+          xs2[i] += sp;
+          xs2[i + 1] -= sp;
+        }
+        const j = ri(rng, 3, 12);
+        const outlier = m1 + (n2 + 1) * j;
+        const m2 = agree((sum(xs2) + outlier) / (n2 + 1), m1 + j, "new mean");
+        return { prompt: `The data ${shuffled(rng, xs2).join(", ")} have mean ${m1}. An outlier of ${outlier} is added to the data. By how much does the mean increase?`, answer: j, hint1: "Compute the new mean with the outlier included, then subtract the old mean.", hint2: `New total = ${sum(xs2)} + ${outlier} = ${sum(xs2) + outlier}, over ${n2 + 1} values: ${fmt(m2)}. Increase: ${fmt(m2)} ${MINUS} ${m1} = ${j}.` };
+      }
+      const n = byLevel(d, 5, 7, 9);
+      const xs = data(rng, n, 2, byLevel(d, 20, 50, 90));
+      const s = sortNum(xs);
+      const [q1, , q3] = quartiles(s);
+      return { prompt: `The data are ${xs.join(", ")}. What is the interquartile range (Q3 ${MINUS} Q1)?`, answer: r6(q3 - q1), hint1: "The IQR measures the spread of the middle half of the data. Q1 and Q3 are the medians of the lower and upper halves (leave the median out when the count is odd).", hint2: `In order: ${s.join(", ")}. Q1 = ${fmt(q1)}, Q3 = ${fmt(q3)}. ${fmt(q3)} ${MINUS} ${fmt(q1)} = ${fmt(q3 - q1)}.` };
+    }
+  };
+
+  // src/game/topics/index.ts
+  var GRADE6_GENERATORS = { ...RATIOS, ...NUMBER, ...EXPRESSIONS, ...GEOMETRY, ...STATS };
+
   // src/game/questions.ts
-  var ALL_SKILLS = ["addition", "subtraction", "multiplication", "division", "fractions", "missing"];
   function placeParts(n) {
     const parts = [];
     let p = 1;
@@ -652,7 +1569,7 @@ var MB = (() => {
     }
     return steps.join(", then ");
   }
-  var TEMPLATES = {
+  var LEGACY = {
     addition(rng, d) {
       const [a, b] = d === "easy" ? [randInt(rng, 11, 59), randInt(rng, 11, 39)] : d === "medium" ? [randInt(rng, 120, 899), randInt(rng, 110, 599)] : [randInt(rng, 1200, 8999), randInt(rng, 1100, 5999)];
       const parts = placeParts(b);
@@ -766,6 +1683,7 @@ var MB = (() => {
       };
     }
   };
+  var TEMPLATES = { ...LEGACY, ...GRADE6_GENERATORS };
   function shuffle(rng, items) {
     for (let i = items.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -773,10 +1691,38 @@ var MB = (() => {
     }
     return items;
   }
+  var round6 = (x) => Math.round(x * 1e6) / 1e6;
+  function decimalPlaces(x) {
+    const t = String(round6(x));
+    const dot = t.indexOf(".");
+    return dot < 0 ? 0 : t.length - dot - 1;
+  }
   function makeChoices(rng, answer) {
-    const candidates = [answer + 1, answer - 1, answer + 10, answer - 10, answer + 2, answer - 2, answer * 2, answer + 5, answer - 5, answer + 100];
-    const unique = [...new Set(candidates.filter((c) => c > 0 && c !== answer))];
-    const chosen = shuffle(rng, unique).slice(0, 3);
+    const places = decimalPlaces(answer);
+    const unit = places > 0 ? 10 ** -places : 1;
+    const steps = [1, 2, 3, 5, 10, 20];
+    const raw = [];
+    for (const k of steps) raw.push(answer + k * unit, answer - k * unit);
+    raw.push(answer * 2, -answer, answer * 10, answer / 10);
+    const allowNegative = answer < 0;
+    const seen = /* @__PURE__ */ new Set([round6(answer)]);
+    const pool = [];
+    for (const c of raw) {
+      const r = round6(c);
+      if (!Number.isFinite(r) || seen.has(r) || decimalPlaces(r) > Math.max(places, 1) + 1) continue;
+      if (!allowNegative && r < 0) continue;
+      seen.add(r);
+      pool.push(r);
+    }
+    const chosen = shuffle(rng, pool.slice(0, 8)).slice(0, 3);
+    let pad = 1;
+    while (chosen.length < 3) {
+      const r = round6(answer + (chosen.length + pad++) * 7 * unit);
+      if (!seen.has(r)) {
+        seen.add(r);
+        chosen.push(r);
+      }
+    }
     chosen.push(answer);
     return shuffle(rng, chosen);
   }
@@ -790,14 +1736,19 @@ var MB = (() => {
   function generateDailyQuestion(opts) {
     var _a;
     const rng = rngFor("daily", opts.studentId, opts.weekIndex, opts.index);
-    const skills = opts.skills.length ? opts.skills : ALL_SKILLS;
+    const skills = opts.skills.length ? opts.skills : DEFAULT_SKILLS;
     const picked = pick(rng, skills);
-    const skill = (_a = opts.forceSkill) != null ? _a : picked;
+    let skill = (_a = opts.forceSkill) != null ? _a : picked;
     const difficulty = pickDifficulty(rng, opts.preset);
-    const core = TEMPLATES[skill](rng, difficulty);
-    let example = TEMPLATES[skill](rng, difficulty);
-    for (let i = 0; i < 5 && example.prompt === core.prompt; i++) example = TEMPLATES[skill](rng, difficulty);
-    const hint3 = `Here is a similar problem with different numbers: ${example.prompt}  ${example.hint2} So the answer is ${example.answer}. Now try your problem again!`;
+    let core = null;
+    for (let i = 0; i < 6 && !core; i++) core = tryTemplate(skill, rng, difficulty);
+    if (!core) {
+      skill = "multiplication";
+      core = LEGACY.multiplication(rng, difficulty);
+    }
+    let example = null;
+    for (let i = 0; i < 6 && (!example || example.prompt === core.prompt); i++) example = tryTemplate(skill, rng, difficulty);
+    const hint3 = example ? `Here is a similar problem with different numbers: ${example.prompt}  ${example.hint2} So the answer is ${example.answer}. Now try your problem again!` : `${core.hint2} Now try your problem again!`;
     const type = rng() < 0.35 ? "choice" : "numeric";
     return {
       id: `${opts.studentId}:${opts.weekIndex}:${opts.index}`,
@@ -810,9 +1761,22 @@ var MB = (() => {
       hints: [core.hint1, core.hint2, hint3]
     };
   }
+  function tryTemplate(skill, rng, d) {
+    var _a;
+    const gen = (_a = TEMPLATES[skill]) != null ? _a : LEGACY.multiplication;
+    try {
+      const c = gen(rng, d);
+      return Number.isFinite(c.answer) && c.prompt && !/NaN|undefined|Infinity/.test(`${c.prompt} ${c.hint1} ${c.hint2}`) ? c : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function sameAnswer(a, b) {
+    return Math.abs(a - b) < 1e-6;
+  }
   function parseAnswer(raw) {
-    const t = raw.trim().replace(/[,\s]/g, "");
-    if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+    const t = raw.trim().replace(/[\u2212\u2013\u2014]/g, "-").replace(/[,\s$%]/g, "");
+    if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return null;
     return Number(t);
   }
   var DEMO_BONUS_BANK = [
@@ -888,6 +1852,67 @@ var MB = (() => {
     return DAILY_REWARDS.later;
   }
 
+  // src/game/mastery.ts
+  var RECENT_WINDOW = 8;
+  function recordTopicResult(player, topic, correct) {
+    var _a, _b;
+    const topics = (_a = player.topics) != null ? _a : player.topics = {};
+    const t = (_b = topics[topic]) != null ? _b : topics[topic] = { n: 0, c: 0, r: "" };
+    t.n += 1;
+    if (correct) t.c += 1;
+    t.r = (t.r + (correct ? "1" : "0")).slice(-RECENT_WINDOW);
+  }
+  function recentRate(t) {
+    if (!t || !t.r) return null;
+    let right = 0;
+    for (const ch of t.r) if (ch === "1") right += 1;
+    return right / t.r.length;
+  }
+  function masteryLevel(t) {
+    var _a;
+    if (!t || t.n === 0) return "none";
+    if (t.n < 3) return "started";
+    const r = (_a = recentRate(t)) != null ? _a : 0;
+    if (r < 0.6) return "support";
+    if (r < 0.8) return "developing";
+    if (r >= 0.9 && t.n >= RECENT_WINDOW) return "mastered";
+    return "proficient";
+  }
+  var EMPTY_LEVELS = () => ({ none: 0, started: 0, support: 0, developing: 0, proficient: 0, mastered: 0 });
+  function buildReport(people, shown) {
+    const students = people.map((p) => {
+      var _a;
+      const topics2 = (_a = p.topics) != null ? _a : {};
+      let n = 0;
+      let c = 0;
+      for (const t of Object.values(topics2)) {
+        n += t.n;
+        c += t.c;
+      }
+      return { uid: p.uid, name: p.name, status: p.status, n, c, topics: topics2 };
+    });
+    const codes = [...shown];
+    for (const s of students) for (const code of Object.keys(s.topics)) if (!codes.includes(code)) codes.push(code);
+    const active = students.filter((s) => s.status === "active");
+    const topics = codes.map((code) => {
+      var _a, _b;
+      const info = topicInfo(code);
+      const roll = { code, title: (_a = info == null ? void 0 : info.title) != null ? _a : code, domain: (_b = info == null ? void 0 : info.domain) != null ? _b : "FL", n: 0, c: 0, students: 0, levels: EMPTY_LEVELS() };
+      for (const s of active) {
+        const t = s.topics[code];
+        roll.levels[masteryLevel(t)] += 1;
+        if (t && t.n > 0) {
+          roll.n += t.n;
+          roll.c += t.c;
+          roll.students += 1;
+        }
+      }
+      return roll;
+    });
+    const total = active.reduce((a, s) => ({ n: a.n + s.n, c: a.c + s.c }), { n: 0, c: 0 });
+    return { students, topics, total };
+  }
+
   // apps-script/src/core/bonusBank.ts
   var BONUS_PER_WEEK2 = 3;
   function validateBonusBank(raw) {
@@ -919,7 +1944,7 @@ var MB = (() => {
       requireMathForUpgrades: false,
       dailyQuestions: [10, 10, 10, 10, 10, 0, 0],
       difficultyPreset: "balanced",
-      skills: [...ALL_SKILLS],
+      skills: [...DEFAULT_SKILLS],
       bossDifficulty: "normal",
       bonusEnabled: true
     };
@@ -959,6 +1984,12 @@ var MB = (() => {
     teacher: (email) => `teachers/${email.toLowerCase()}`
   };
   var DOC_PATHS = path;
+  function liveBank(bank, settings) {
+    var _a;
+    const off = new Set((_a = settings.disabledBonus) != null ? _a : []);
+    const live = bank.filter((q) => !off.has(q.id));
+    return live.length >= BONUS_PER_WEEK2 ? live : null;
+  }
   var msOf = (v) => {
     if (typeof v === "number") return v;
     const t = v;
@@ -978,6 +2009,7 @@ var MB = (() => {
       dailyQuestions: dq,
       difficultyPreset: r.difficultyPreset === "foundations" || r.difficultyPreset === "challenge" ? r.difficultyPreset : "balanced",
       skills: skills.length ? skills : d.skills,
+      disabledBonus: [...new Set((Array.isArray(r.disabledBonus) ? r.disabledBonus : []).filter((id) => typeof id === "string" && id.length > 0 && id.length <= 64))].slice(0, 500),
       bossDifficulty: r.bossDifficulty === "easy" || r.bossDifficulty === "hard" ? r.bossDifficulty : "normal",
       bonusEnabled: r.bonusEnabled !== false
     };
@@ -1028,14 +2060,16 @@ var MB = (() => {
         if (r.index !== index) return fail("stale", "That question was already completed. Loading your current question.");
         const value = parseAnswer(r.answer);
         if (value === null) return fail("not-a-number", "Please enter a number.");
-        if (value !== question.answer) {
+        if (!sameAnswer(value, question.answer)) {
           if (((_a = week.missed) != null ? _a : 0) >= LIMITS.maxMissesPerWeek) return fail("too-many-misses", "You have used all of this week's practice misses. Ask your teacher for help.");
           week.missed = ((_b = week.missed) != null ? _b : 0) + 1;
           week.retest = question.skill;
+          recordTopicResult(player, question.skill, false);
           return { ok: true, correct: false, prompt: question.prompt, answer: question.answer, steps: `${question.hints[0]} ${question.hints[1]}`.trim() };
         }
         const coins = coinsForAttempts(1);
         const wasRetest = week.retest === question.skill;
+        recordTopicResult(player, question.skill, true);
         player.coins += coins;
         player.lifetimeCoins += coins;
         player.lifetimeQuestions = ((_c = player.lifetimeQuestions) != null ? _c : 0) + 1;
@@ -1049,13 +2083,22 @@ var MB = (() => {
         return { ok: true, correct: true, coins, retest: wasRetest };
       });
     }
+    /** What a teacher sees when choosing which Bonus Questions to use: the whole bank with each question's on/off state. */
+    bonusOverview(settings) {
+      var _a;
+      const bank = this.bonusBank.load();
+      if (!bank) return null;
+      const off = new Set((_a = settings.disabledBonus) != null ? _a : []);
+      return bank.map((q) => ({ ...q, enabled: !off.has(q.id) }));
+    }
     getBonus(caller, req) {
       const r = exactKeys(req, ["classroomId", "requestId"]);
       const bank = this.bonusBank.load();
       return this.run(caller, r.classroomId, "getBonus", { mutating: false, settle: "lazy" }, (p) => {
-        if (!p.settings.bonusEnabled || !bank) return { ok: true, enabled: false, questions: [] };
+        const live = bank ? liveBank(bank, p.settings) : null;
+        if (!p.settings.bonusEnabled || !live) return { ok: true, enabled: false, questions: [] };
         const week = p.player.week;
-        const questions = bonusForWeek(bank, p.campaign.weekIndex).map((q, index) => {
+        const questions = bonusForWeek(live, p.campaign.weekIndex).map((q, index) => {
           const a = week.bonus[`${p.campaign.weekIndex}:${index}`];
           return {
             index,
@@ -1072,9 +2115,10 @@ var MB = (() => {
       if (!Number.isInteger(r.index) || !Number.isInteger(r.choice)) throw new ServiceError("invalid-argument", "Invalid choice.");
       const bank = this.bonusBank.load();
       return this.run(caller, r.classroomId, "submitBonus", { mutating: true, requestId: r.requestId, settle: "force" }, (p) => {
-        if (!p.settings.bonusEnabled || !bank) return fail("disabled", "Bonus Questions are not available right now.");
+        const live = bank ? liveBank(bank, p.settings) : null;
+        if (!p.settings.bonusEnabled || !live) return fail("disabled", "Bonus Questions are not available right now.");
         const player = p.player;
-        const question = bonusForWeek(bank, p.campaign.weekIndex)[r.index];
+        const question = bonusForWeek(live, p.campaign.weekIndex)[r.index];
         if (!question) return fail("unknown", "Unknown bonus question.");
         const key = `${p.campaign.weekIndex}:${r.index}`;
         if (player.week.bonus[key]) return fail("locked", "This question is already answered and locked.");
@@ -1212,9 +2256,8 @@ var MB = (() => {
      * Scheduled maintenance (hourly trigger): settles the shared campaign up to the server's time so week rollovers and boss events are
      * saved even when nobody is signed in. Writes only when something discrete happened. Safe to repeat.
      */
-    tick() {
+    tick(cid = "main") {
       return this.store.runTransaction((tx) => {
-        const cid = "main";
         const [classroom, campaignRaw] = tx.getMany([path.classroom(cid), path.campaign(cid)]);
         if (!classroom || classroom.status !== "active") return fail("no-class", "No active class is set up yet.");
         const now = this.clock(tx);
@@ -1480,6 +2523,212 @@ var MB = (() => {
     return diff === 0;
   }
 
+  // apps-script/src/sheets/backend.ts
+  var LockTimeoutError = class extends Error {
+    constructor() {
+      super("Could not obtain the lock in time.");
+      this.name = "LockTimeoutError";
+    }
+  };
+  var SHEET = {
+    readme: "README",
+    settings: "Settings",
+    classes: "Classes",
+    teachers: "Teachers",
+    roster: "Roster",
+    players: "Players",
+    campaign: "Campaign",
+    secrets: "Secrets",
+    bonus: "BonusBank",
+    audit: "Audit"
+  };
+  var HEADERS = {
+    Settings: ["setting", "value"],
+    Classes: ["class id", "class name", "grade level", "class code", "status (active / archived)", "time zone", "game settings (do not edit)", "created"],
+    Teachers: ["teacher email", "name", "status (active)"],
+    Roster: ["student email", "nickname", "status (active / removed)", "added", "removed", "removed by", "class id"],
+    Players: ["student email", "game data (do not edit)", "nickname", "coins", "lifetime coins", "updated", "class id"],
+    Campaign: ["key", "game data (do not edit)", "updated", "class id"],
+    Secrets: ["key", "value (private)"],
+    BonusBank: ["id", "question", "choice A", "choice B", "choice C", "choice D", "correct (A-D)", "explanation"],
+    Audit: ["time", "who", "action", "detail"]
+  };
+  var CELL_LIMIT = 49e3;
+  var safeCell = (v) => /^[=+\-@]/.test(v) ? `'${v}` : v;
+
+  // apps-script/src/sheets/tables.ts
+  var CLASSROOM_ID = "main";
+  var CLASS_ID = /^[a-z0-9]{3,12}$/;
+  function route(path2) {
+    var _a;
+    const m = /^classrooms\/([^/]+)(?:\/(.*))?$/.exec(path2);
+    if (m) {
+      const cls = m[1];
+      if (!CLASS_ID.test(cls)) return null;
+      const rest = (_a = m[2]) != null ? _a : "";
+      if (rest === "") return { table: "classroom", key: cls, cls };
+      if (rest === "battle/campaign") return { table: "campaign", key: "campaign", cls };
+      if (rest === "serverOnly/secrets") return { table: "secrets", key: "secrets", cls };
+      const k = /^(members|players)\/([^/]+)$/.exec(rest);
+      if (k) return { table: k[1] === "members" ? "member" : "player", key: k[2].toLowerCase(), cls };
+      return null;
+    }
+    const t = /^teachers\/([^/]+)$/.exec(path2);
+    if (t) return { table: "teacher", key: t[1].toLowerCase(), cls: "" };
+    return null;
+  }
+  var rowClass = (spec, row) => {
+    var _a;
+    return spec.classCol < 0 ? "" : String((_a = row[spec.classCol]) != null ? _a : "").trim().toLowerCase() || CLASSROOM_ID;
+  };
+  var str = (v) => (v === null || v === void 0 ? "" : String(v)).trim();
+  var iso = (ms) => typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : "";
+  var parseMs = (v) => {
+    if (v && typeof v === "object" && typeof v.getTime === "function") return v.getTime();
+    const s = str(v);
+    if (!s) return null;
+    const t = Date.parse(s);
+    return Number.isNaN(t) ? null : t;
+  };
+  var json = (doc) => {
+    const s = JSON.stringify(doc);
+    if (s.length > CELL_LIMIT) throw new Error("A game record is too large to store in one cell.");
+    return s;
+  };
+  var KEYED = {
+    member: {
+      sheet: SHEET.roster,
+      cols: 7,
+      classCol: 6,
+      decode: (r) => {
+        const email = str(r[0]).toLowerCase();
+        if (!email) return void 0;
+        const s = str(r[2]).toLowerCase();
+        const status = s === "" || s === "active" ? "active" : "removed";
+        const doc = { uid: email, displayName: str(r[1]) || email.split("@")[0], status };
+        const added = parseMs(r[3]);
+        if (added !== null) doc.approvedAt = added;
+        const removed = parseMs(r[4]);
+        if (removed !== null) doc.removedAt = removed;
+        if (str(r[5])) doc.removedBy = str(r[5]);
+        return doc;
+      },
+      encode: (key, d, cls) => {
+        var _a, _b, _c;
+        return [key, safeCell(String((_a = d.displayName) != null ? _a : "")), String((_b = d.status) != null ? _b : "active"), iso(d.approvedAt), iso(d.removedAt), safeCell(String((_c = d.removedBy) != null ? _c : "")), cls];
+      }
+    },
+    player: {
+      sheet: SHEET.players,
+      cols: 7,
+      classCol: 6,
+      decode: (r) => {
+        const raw = str(r[1]);
+        if (!raw) return void 0;
+        try {
+          const d = JSON.parse(raw);
+          return d && typeof d === "object" ? d : void 0;
+        } catch (e) {
+          return void 0;
+        }
+      },
+      encode: (key, d, cls) => {
+        var _a, _b, _c;
+        return [key, json(d), safeCell(String((_a = d.nickname) != null ? _a : "")), Number((_b = d.coins) != null ? _b : 0), Number((_c = d.lifetimeCoins) != null ? _c : 0), (/* @__PURE__ */ new Date()).toISOString(), cls];
+      }
+    },
+    campaign: {
+      sheet: SHEET.campaign,
+      cols: 4,
+      classCol: 3,
+      decode: (r) => {
+        const raw = str(r[1]);
+        if (!raw) return void 0;
+        try {
+          return JSON.parse(raw);
+        } catch (e) {
+          return void 0;
+        }
+      },
+      encode: (key, d, cls) => [key, json(d), (/* @__PURE__ */ new Date()).toISOString(), cls]
+    },
+    teacher: {
+      sheet: SHEET.teachers,
+      cols: 3,
+      classCol: -1,
+      decode: (r) => {
+        const email = str(r[0]).toLowerCase();
+        if (!email) return void 0;
+        return { email, name: str(r[1]), status: str(r[2]).toLowerCase() === "active" ? "active" : "inactive" };
+      },
+      encode: (key, d) => {
+        var _a, _b;
+        return [key, safeCell(String((_a = d.name) != null ? _a : "")), String((_b = d.status) != null ? _b : "active")];
+      }
+    }
+  };
+  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt", "openTesting", "teacherCode", "classCode"];
+  var cleanCode = (v) => String(v != null ? v : "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  function settingsMap(rows) {
+    const kv = /* @__PURE__ */ new Map();
+    for (const r of rows) if (str(r[0])) kv.set(str(r[0]), typeof r[1] === "string" ? r[1].trim() : r[1] === null || r[1] === void 0 ? "" : String(r[1]));
+    return kv;
+  }
+  function parseJson(raw) {
+    try {
+      return JSON.parse(raw || "{}");
+    } catch (e) {
+      return {};
+    }
+  }
+  function settingsToGlobals(rows) {
+    var _a;
+    const kv = settingsMap(rows);
+    if (!kv.get("ownerEmail")) return void 0;
+    return {
+      ownerUid: kv.get("ownerEmail").toLowerCase(),
+      allowedDomains: (kv.get("allowedDomains") || "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
+      // TEST MODE ONLY: lets any Google visitor in without an email list. Off unless the owner types TRUE in the Settings sheet.
+      openTesting: ((_a = kv.get("openTesting")) == null ? void 0 : _a.toUpperCase()) === "TRUE",
+      teacherCode: kv.get("teacherCode") || "",
+      // never sent to the browser (see classroomInfo)
+      createdAt: Date.parse(kv.get("setupAt") || "") || void 0,
+      // Defaults used by the first class of a spreadsheet that has no Classes row yet (older single-class spreadsheets).
+      legacy: {
+        name: kv.get("className") || "Math Boss class",
+        gradeLevel: kv.get("gradeLevel") || "Mixed",
+        timezone: kv.get("timeZone") || "UTC",
+        status: kv.get("classStatus") === "archived" ? "archived" : "active",
+        classCode: cleanCode(kv.get("classCode")),
+        settings: parseJson(kv.get("gameSettings"))
+      }
+    };
+  }
+  function classRowToDoc(r) {
+    var _a;
+    const id = str(r[0]).toLowerCase();
+    if (!id || !CLASS_ID.test(id)) return void 0;
+    return {
+      id,
+      name: str(r[1]) || "Math Boss class",
+      gradeLevel: str(r[2]) || "Mixed",
+      classCode: cleanCode(r[3]),
+      status: str(r[4]).toLowerCase() === "archived" ? "archived" : "active",
+      timezone: str(r[5]) || "UTC",
+      settings: parseJson(typeof r[6] === "string" ? r[6] : ""),
+      createdAt: (_a = parseMs(r[7])) != null ? _a : void 0
+    };
+  }
+  function classDocToRow(id, d) {
+    var _a, _b, _c, _d, _e;
+    return [id, safeCell(String((_a = d.name) != null ? _a : "")), String((_b = d.gradeLevel) != null ? _b : "Mixed"), safeCell(String((_c = d.classCode) != null ? _c : "")), d.status === "archived" ? "archived" : "active", String((_d = d.timezone) != null ? _d : "UTC"), json((_e = d.settings) != null ? _e : {}), iso(d.createdAt) || (/* @__PURE__ */ new Date()).toISOString()];
+  }
+  function mergeClassroom(globals, row) {
+    const { legacy, ...rest } = globals;
+    const own = row != null ? row : legacy;
+    return { ...rest, name: own.name, gradeLevel: own.gradeLevel, timezone: own.timezone, status: own.status, classCode: own.classCode, settings: own.settings };
+  }
+
   // src/cloud/validation.ts
   var GRADE_LEVELS = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "Mixed"];
   var NAME_MAX = 60;
@@ -1506,30 +2755,36 @@ var MB = (() => {
   }
 
   // apps-script/src/app.ts
-  var CLASSROOM = "main";
-  var API_VERSION = 1;
+  var CLASSROOM = CLASSROOM_ID;
+  var API_VERSION = 2;
+  var MAX_CLASSES = 30;
   var EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
   var GAME_CALLS = /* @__PURE__ */ new Set(["sync", "getDaily", "submitDaily", "getBonus", "submitBonus", "upgrade", "donate"]);
   var OPEN_TESTING_CALLS = /* @__PURE__ */ new Set(["claimTeacher"]);
-  var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom", "importBonus", "newClassCode"]);
+  var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom", "importBonus", "newClassCode", "createClass", "report", "bonusList"]);
   var fail2 = (code, reason) => ({ ok: false, code, reason });
   var classroomInfo = (d, forTeacher = false) => {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     return {
-      id: CLASSROOM,
-      name: String((_a = d.name) != null ? _a : "Math Boss class"),
-      gradeLevel: String((_b = d.gradeLevel) != null ? _b : "Mixed"),
-      timezone: String((_c = d.timezone) != null ? _c : "UTC"),
+      id: String((_a = d.id) != null ? _a : CLASSROOM),
+      name: String((_b = d.name) != null ? _b : "Math Boss class"),
+      gradeLevel: String((_c = d.gradeLevel) != null ? _c : "Mixed"),
+      timezone: String((_d = d.timezone) != null ? _d : "UTC"),
       status: d.status === "archived" ? "archived" : "active",
       settings: normalizeSettings(d.settings),
       openTesting: d.openTesting === true,
-      ...forTeacher ? { classCode: String((_d = d.classCode) != null ? _d : "") } : {}
+      ...forTeacher ? { classCode: String((_e = d.classCode) != null ? _e : "") } : {}
     };
   };
   function exact(args, allowed) {
     if (!args || typeof args !== "object" || Array.isArray(args)) throw new ServiceError("invalid-argument", "Malformed request.");
     for (const k of Object.keys(args)) if (!allowed.includes(k)) throw new ServiceError("invalid-argument", `Unexpected field "${k}".`);
     return args;
+  }
+  function classIdOf(v) {
+    if (v === void 0 || v === null || v === "") return CLASSROOM;
+    if (typeof v !== "string" || !CLASS_ID.test(v)) throw new ServiceError("not-found", "Classroom not found.");
+    return v;
   }
   function handleCall(deps, name, rawArgs, guestId = "") {
     var _a;
@@ -1548,8 +2803,13 @@ var MB = (() => {
     }
   }
   var GUEST_ID = /^[a-f0-9]{24,48}$/;
+  function loadClass(deps, cid) {
+    const d = deps.store.runTransaction((tx) => tx.get(DOC_PATHS.classroom(cid)));
+    if (!d) throw new ServiceError("not-found", "Classroom not found.");
+    return d;
+  }
   function dispatch(deps, name, args, guestId) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f;
     let email = String((_a = deps.identity.activeEmail()) != null ? _a : "").trim().toLowerCase();
     const classroom = deps.store.runTransaction((tx) => tx.get(DOC_PATHS.classroom(CLASSROOM)));
     const testing = !!classroom && classroom.openTesting === true;
@@ -1577,26 +2837,30 @@ var MB = (() => {
       return !!t && t.status === "active";
     });
     if (name === "whoAmI") {
-      exact(args, []);
-      const member = teacher ? false : deps.store.runTransaction((tx) => {
-        const m = tx.get(DOC_PATHS.member(CLASSROOM, email));
-        return !!m && m.status === "active";
-      });
-      const role = teacher ? "teacher" : member ? "student" : "none";
-      return { ok: true, version: API_VERSION, role, testing, email: role === "none" ? "" : email, classroom: role === "none" ? null : classroomInfo(classroom, role === "teacher") };
+      const a = exact(args, ["classroomId"]);
+      const wanted = a.classroomId === void 0 ? "" : classIdOf(a.classroomId);
+      const ids = teacher ? deps.directory.classIds() : deps.directory.classesOf(email).filter((m) => m.status === "active").map((m) => m.cls);
+      const docs = deps.store.runTransaction((tx) => tx.getMany(ids.map((id) => DOC_PATHS.classroom(id))).filter((d) => !!d));
+      const classes = docs.filter((d) => teacher || d.status === "active").map((d) => classroomInfo({ ...d, openTesting: testing }, teacher));
+      const role = teacher ? "teacher" : classes.length ? "student" : "none";
+      const selected = (_e = (_d = classes.find((c) => c.id === wanted)) != null ? _d : classes[0]) != null ? _e : null;
+      return { ok: true, version: API_VERSION, role, testing, email: role === "none" ? "" : email, classroom: selected, classes };
     }
-    if (classroom.status !== "active") throw new ServiceError("failed-precondition", "This class is archived.");
     if (OPEN_TESTING_CALLS.has(name)) {
       if (!testing) throw new ServiceError("permission-denied", "That is only available in open testing mode.");
-      return claimTeacher(deps, caller, String((_d = classroom.teacherCode) != null ? _d : ""), exact(args, ["code"]));
+      return claimTeacher(deps, caller, String((_f = classroom.teacherCode) != null ? _f : ""), exact(args, ["code"]));
     }
     if (name === "joinClass") {
-      if (teacher) throw new ServiceError("failed-precondition", "You are already the teacher of this class.");
-      return joinClass(deps, caller, String((_e = classroom.classCode) != null ? _e : ""), guest, exact(args, ["code", "nickname"]));
+      if (teacher) throw new ServiceError("failed-precondition", "You are already a teacher here.");
+      return joinClass(deps, caller, guest, exact(args, ["code", "nickname"]));
     }
     if (GAME_CALLS.has(name)) {
       const a = args;
-      if (a && typeof a === "object" && a.classroomId !== CLASSROOM) throw new ServiceError("not-found", "Classroom not found.");
+      if (a && typeof a === "object") {
+        const cid = classIdOf(a.classroomId);
+        const cls = loadClass(deps, cid);
+        if (cls.status !== "active") throw new ServiceError("failed-precondition", "This class is archived.");
+      }
       const svc = deps.service;
       switch (name) {
         case "sync":
@@ -1618,19 +2882,38 @@ var MB = (() => {
     if (TEACHER_CALLS.has(name)) {
       if (!teacher) throw new ServiceError("permission-denied", "Only teachers can do that.");
       switch (name) {
-        case "roster":
-          return roster(deps, exact(args, []));
-        case "addStudents":
-          return addStudents(deps, caller, domains, exact(args, ["students"]));
-        case "setStudentStatus":
-          return setStudentStatus(deps, caller, exact(args, ["email", "status"]));
+        case "roster": {
+          const a = exact(args, ["classroomId"]);
+          return roster(deps, classIdOf(a.classroomId));
+        }
+        case "addStudents": {
+          const a = exact(args, ["classroomId", "students"]);
+          return addStudents(deps, caller, domains, testing, classIdOf(a.classroomId), a);
+        }
+        case "setStudentStatus": {
+          const a = exact(args, ["classroomId", "email", "status"]);
+          return setStudentStatus(deps, caller, classIdOf(a.classroomId), a);
+        }
         case "importBonus":
           return importBonus(deps, caller, exact(args, ["text", "mode", "commit"]));
-        case "newClassCode":
-          exact(args, []);
-          return newClassCode(deps, caller);
-        default:
-          return updateClassroom(deps, caller, exact(args, ["name", "gradeLevel", "timezone", "settings"]));
+        case "newClassCode": {
+          const a = exact(args, ["classroomId"]);
+          return newClassCode(deps, caller, classIdOf(a.classroomId));
+        }
+        case "createClass":
+          return createClass(deps, caller, exact(args, ["name", "gradeLevel", "copySettingsFrom"]));
+        case "report": {
+          const a = exact(args, ["classroomId"]);
+          return report(deps, classIdOf(a.classroomId));
+        }
+        case "bonusList": {
+          const a = exact(args, ["classroomId"]);
+          return bonusList(deps, classIdOf(a.classroomId));
+        }
+        default: {
+          const a = exact(args, ["classroomId", "name", "gradeLevel", "timezone", "status", "settings"]);
+          return updateClassroom(deps, caller, classIdOf(a.classroomId), a);
+        }
       }
     }
     throw new ServiceError("invalid-argument", "Unknown request.");
@@ -1655,46 +2938,114 @@ var MB = (() => {
     (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "claimTeacher", "teacher code used");
     return { ok: true };
   }
-  function joinClass(deps, caller, real, guest, a) {
+  function joinClass(deps, caller, guest, a) {
     const given = normalizeCode(a.code);
-    if (real.length !== CODE_LENGTH || given.length !== CODE_LENGTH || !safeEqual(given, normalizeCode(real))) {
-      throw new ServiceError("permission-denied", "That class code is not right. Check it with your teacher and try again.");
-    }
+    if (given.length !== CODE_LENGTH) throw new ServiceError("permission-denied", "That class code is not right. Check it with your teacher and try again.");
     let nickname = "";
     if (a.nickname !== void 0 && a.nickname !== "") {
       const v = validateDisplayName(String(a.nickname));
       if (!v.ok) throw new ServiceError("invalid-argument", v.error);
       nickname = v.value;
     }
-    const path2 = DOC_PATHS.member(CLASSROOM, caller.uid);
     const now = deps.now();
+    const ids = deps.directory.classIds();
     const out = deps.store.runTransaction((tx) => {
+      var _a;
+      const docs = tx.getMany(ids.map((id) => DOC_PATHS.classroom(id)));
+      let hit;
+      for (const d of docs) if (d && d.status === "active" && safeEqual(given, normalizeCode(String((_a = d.classCode) != null ? _a : "")))) hit != null ? hit : hit = d;
+      if (!hit) return fail2("permission-denied", "That class code is not right. Check it with your teacher and try again.");
+      const cid = String(hit.id);
+      const path2 = DOC_PATHS.member(cid, caller.uid);
       const m = tx.get(path2);
-      if (m) return m.status === "active" ? { ok: true, joined: false } : fail2("permission-denied", "Your teacher removed you from this class. Ask them to add you back.");
-      const members = tx.list(`classrooms/${CLASSROOM}/members`);
+      if (m) return m.status === "active" ? { ok: true, joined: false, classroomId: cid, className: String(hit.name) } : fail2("permission-denied", "Your teacher removed you from this class. Ask them to add you back.");
+      const members = tx.list(`classrooms/${cid}/members`);
       if (members.filter(([, x]) => x.status === "active").length >= LIMITS.maxRoster) return fail2("failed-precondition", "This class is full.");
       tx.set(path2, { uid: caller.uid, displayName: nickname || (guest ? `Guest ${caller.uid.slice(6, 10)}` : defaultNickname(caller.uid)), status: "active", approvedAt: now, joinedBy: "class-code" });
-      return { ok: true, joined: true };
+      return { ok: true, joined: true, classroomId: cid, className: String(hit.name) };
     }, { write: true });
     return out;
   }
-  function newClassCode(deps, caller) {
-    var _a, _b;
-    const make = (_a = deps.newCode) != null ? _a : () => makeClassCode(Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join(""));
+  var randomCode = (deps) => {
+    var _a;
+    return ((_a = deps.newCode) != null ? _a : () => makeClassCode(Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join("")))();
+  };
+  var randomClassId = (deps) => {
+    var _a;
+    return ((_a = deps.newClassId) != null ? _a : () => `c${Array.from({ length: 5 }, () => Math.floor(Math.random() * 36).toString(36)).join("")}`)();
+  };
+  function freshCode(deps, tx, ids, except) {
+    const docs = tx.getMany(ids.filter((i) => i !== except).map((id) => DOC_PATHS.classroom(id)));
+    const used = new Set(docs.filter((d) => !!d).map((d) => {
+      var _a;
+      return normalizeCode(String((_a = d.classCode) != null ? _a : ""));
+    }));
+    for (let i = 0; i < 20; i++) {
+      const c = randomCode(deps);
+      if (!used.has(normalizeCode(c))) return c;
+    }
+    throw new ServiceError("aborted", "Could not make a new class code. Please try again.");
+  }
+  function newClassCode(deps, caller, cid) {
+    var _a;
+    const ids = deps.directory.classIds();
     const out = deps.store.runTransaction((tx) => {
-      const cur = tx.get(DOC_PATHS.classroom(CLASSROOM));
+      const cur = tx.get(DOC_PATHS.classroom(cid));
       if (!cur) return fail2("not-found", "Classroom not found.");
-      const next = { ...cur, classCode: make() };
-      tx.set(DOC_PATHS.classroom(CLASSROOM), next);
+      const next = { ...cur, classCode: freshCode(deps, tx, ids, cid) };
+      tx.set(DOC_PATHS.classroom(cid), next);
       return { ok: true, classroom: classroomInfo(next, true) };
     }, { write: true });
-    if (out.ok) (_b = deps.audit) == null ? void 0 : _b.call(deps, caller.uid, "newClassCode", "class code replaced");
+    if (out.ok) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "newClassCode", `${cid}: class code replaced`);
     return out;
   }
-  function roster(deps, _args) {
+  function createClass(deps, caller, a) {
+    var _a;
+    const name = typeof a.name === "string" ? a.name.trim().replace(/\s+/g, " ") : "";
+    if (!name || name.length > NAME_MAX) throw new ServiceError("invalid-argument", `Give the class a name of up to ${NAME_MAX} characters, for example "Ms. Rivera Period 2".`);
+    let gradeLevel = "6";
+    if (a.gradeLevel !== void 0) {
+      if (typeof a.gradeLevel !== "string" || !GRADE_LEVELS.includes(a.gradeLevel)) throw new ServiceError("invalid-argument", "Choose a grade level from the list.");
+      gradeLevel = a.gradeLevel;
+    }
+    const copy = a.copySettingsFrom === void 0 || a.copySettingsFrom === "" ? null : classIdOf(a.copySettingsFrom);
+    const now = deps.now();
+    const ids = deps.directory.classIds();
+    if (ids.length >= MAX_CLASSES) throw new ServiceError("failed-precondition", `A spreadsheet can hold up to ${MAX_CLASSES} classes.`);
+    const out = deps.store.runTransaction((tx) => {
+      var _a2;
+      const base = tx.get(DOC_PATHS.classroom(CLASSROOM));
+      if (!base) return fail2("not-found", "Math Boss has not been set up yet.");
+      const dup = tx.getMany(ids.map((id2) => DOC_PATHS.classroom(id2)));
+      if (dup.some((d) => {
+        var _a3;
+        return d && String((_a3 = d.name) != null ? _a3 : "").toLowerCase() === name.toLowerCase();
+      })) return fail2("invalid-argument", "You already have a class with that name.");
+      let id = randomClassId(deps);
+      for (let i = 0; i < 10 && ids.includes(id); i++) id = randomClassId(deps);
+      if (ids.includes(id) || !CLASS_ID.test(id)) return fail2("aborted", "Could not make a new class. Please try again.");
+      const source = copy ? tx.get(DOC_PATHS.classroom(copy)) : void 0;
+      if (copy && !source) return fail2("not-found", "The class to copy was not found.");
+      const next = {
+        id,
+        name,
+        gradeLevel,
+        timezone: String((_a2 = base.timezone) != null ? _a2 : "UTC"),
+        status: "active",
+        classCode: freshCode(deps, tx, ids, ""),
+        settings: normalizeSettings(source ? source.settings : defaultSettings()),
+        createdAt: now
+      };
+      tx.set(DOC_PATHS.classroom(id), next);
+      return { ok: true, classroom: classroomInfo({ ...next, openTesting: base.openTesting }, true) };
+    }, { write: true });
+    if (out.ok) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "createClass", name);
+    return out;
+  }
+  function roster(deps, cid) {
     const { members, players } = deps.store.runTransaction((tx) => ({
-      members: tx.list(`classrooms/${CLASSROOM}/members`),
-      players: tx.list(`classrooms/${CLASSROOM}/players`)
+      members: tx.list(`classrooms/${cid}/members`),
+      players: tx.list(`classrooms/${cid}/players`)
     }));
     const byId = new Map(players);
     const rows = members.map(([uid, m]) => {
@@ -1710,13 +3061,39 @@ var MB = (() => {
     }).sort((a, b) => a.displayName.localeCompare(b.displayName));
     return { ok: true, students: rows };
   }
+  function report(deps, cid) {
+    const { cls, members, players } = deps.store.runTransaction((tx) => ({
+      cls: tx.get(DOC_PATHS.classroom(cid)),
+      members: tx.list(`classrooms/${cid}/members`),
+      players: tx.list(`classrooms/${cid}/players`)
+    }));
+    if (!cls) throw new ServiceError("not-found", "Classroom not found.");
+    const byId = new Map(players);
+    const people = members.map(([uid, m]) => {
+      var _a, _b, _c;
+      return {
+        uid,
+        name: String((_a = m.displayName) != null ? _a : uid),
+        status: m.status === "active" ? "active" : "removed",
+        topics: (_c = (_b = byId.get(uid)) == null ? void 0 : _b.topics) != null ? _c : void 0
+      };
+    });
+    const settings = normalizeSettings(cls.settings);
+    people.sort((a, b) => a.name.localeCompare(b.name));
+    return { ok: true, report: buildReport(people, settings.skills), enabledTopics: settings.skills };
+  }
+  function bonusList(deps, cid) {
+    const cls = loadClass(deps, cid);
+    const list = deps.service.bonusOverview(normalizeSettings(cls.settings));
+    return { ok: true, available: list !== null, questions: list != null ? list : [] };
+  }
   function defaultNickname(email) {
     const local = email.slice(0, email.indexOf("@")).replace(/[._+-]+/g, " ").trim();
     const words = local.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase() + w.slice(1));
     const name = words.join(" ").slice(0, 24);
     return name.length >= 2 ? name : "Student";
   }
-  function addStudents(deps, caller, domains, a) {
+  function addStudents(deps, caller, domains, testing, cid, a) {
     var _a;
     const list = a.students;
     if (!Array.isArray(list) || list.length < 1 || list.length > 200) throw new ServiceError("invalid-argument", "Add between 1 and 200 students at a time.");
@@ -1732,7 +3109,7 @@ var MB = (() => {
     });
     const now = deps.now();
     const results = deps.store.runTransaction((tx) => {
-      const members = tx.list(`classrooms/${CLASSROOM}/members`);
+      const members = tx.list(`classrooms/${cid}/members`);
       const have = new Map(members);
       let active = members.filter(([, m]) => m.status === "active").length;
       const out = [];
@@ -1742,7 +3119,7 @@ var MB = (() => {
           out.push({ email, result: "invalid" });
           continue;
         }
-        if (!domains.includes(email.slice(email.indexOf("@") + 1))) {
+        if (!testing && !domains.includes(email.slice(email.indexOf("@") + 1))) {
           out.push({ email, result: "wrong-domain" });
           continue;
         }
@@ -1756,40 +3133,40 @@ var MB = (() => {
         }
         seen.add(email);
         active += 1;
-        tx.set(DOC_PATHS.member(CLASSROOM, email), { uid: email, displayName: nickname || defaultNickname(email), status: "active", approvedAt: now });
+        tx.set(DOC_PATHS.member(cid, email), { uid: email, displayName: nickname || defaultNickname(email), status: "active", approvedAt: now });
         out.push({ email, result: "added" });
       }
       return out;
     }, { write: true });
-    (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "addStudents", `${results.filter((r) => r.result === "added").length} added`);
+    (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "addStudents", `${cid}: ${results.filter((r) => r.result === "added").length} added`);
     return { ok: true, results };
   }
-  function setStudentStatus(deps, caller, a) {
+  function setStudentStatus(deps, caller, cid, a) {
     var _a, _b;
     const email = typeof a.email === "string" ? a.email.trim().toLowerCase() : "";
     if (!EMAIL.test(email)) throw new ServiceError("invalid-argument", "Invalid student.");
     if (a.status !== "active" && a.status !== "removed") throw new ServiceError("invalid-argument", "Unknown status.");
     if (a.status === "removed") {
-      const r = deps.service.removeStudent(caller, { classroomId: CLASSROOM, studentId: email });
-      (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "removeStudent", email);
+      const r = deps.service.removeStudent(caller, { classroomId: cid, studentId: email });
+      (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "removeStudent", `${cid}: ${email}`);
       return r;
     }
     const now = deps.now();
     const out = deps.store.runTransaction((tx) => {
-      const m = tx.get(DOC_PATHS.member(CLASSROOM, email));
+      const m = tx.get(DOC_PATHS.member(cid, email));
       if (!m) return fail2("not-found", "That student is not on the class list.");
       if (m.status === "active") return { ok: true, restored: false };
       const { removedAt: _a2, removedBy: _b2, ...rest } = m;
-      tx.set(DOC_PATHS.member(CLASSROOM, email), { ...rest, status: "active", approvedAt: now });
+      tx.set(DOC_PATHS.member(cid, email), { ...rest, status: "active", approvedAt: now });
       return { ok: true, restored: true };
     }, { write: true });
-    if (out.ok) (_b = deps.audit) == null ? void 0 : _b.call(deps, caller.uid, "restoreStudent", email);
+    if (out.ok) (_b = deps.audit) == null ? void 0 : _b.call(deps, caller.uid, "restoreStudent", `${cid}: ${email}`);
     return out;
   }
-  function updateClassroom(deps, caller, a) {
+  function updateClassroom(deps, caller, cid, a) {
     var _a;
     const out = deps.store.runTransaction((tx) => {
-      const cur = tx.get(DOC_PATHS.classroom(CLASSROOM));
+      const cur = tx.get(DOC_PATHS.classroom(cid));
       if (!cur) return fail2("not-found", "Classroom not found.");
       const next = { ...cur };
       if (a.name !== void 0) {
@@ -1805,48 +3182,22 @@ var MB = (() => {
         if (typeof a.timezone !== "string" || a.timezone.length > 64 || !isValidTimeZone(a.timezone)) return fail2("invalid-argument", "That time zone is not recognized (use a name like America/Chicago).");
         next.timezone = a.timezone;
       }
+      if (a.status !== void 0) {
+        if (a.status !== "active" && a.status !== "archived") return fail2("invalid-argument", "Unknown class status.");
+        if (cid === CLASSROOM && a.status === "archived") return fail2("failed-precondition", "The first class cannot be archived. Archive the others, or rename it.");
+        next.status = a.status;
+      }
       if (a.settings !== void 0) {
         const merged = validateSettings({ ...normalizeSettings(cur.settings), ...a.settings });
         if (!merged.ok) return fail2("invalid-argument", merged.error);
         next.settings = normalizeSettings(merged.value);
       }
-      tx.set(DOC_PATHS.classroom(CLASSROOM), next);
+      tx.set(DOC_PATHS.classroom(cid), next);
       return { ok: true, classroom: classroomInfo(next, true) };
     }, { write: true });
-    if (out.ok) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "updateClassroom", Object.keys(a).join(","));
+    if (out.ok) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "updateClassroom", `${cid}: ${Object.keys(a).filter((k) => k !== "classroomId").join(",")}`);
     return out;
   }
-
-  // apps-script/src/sheets/backend.ts
-  var LockTimeoutError = class extends Error {
-    constructor() {
-      super("Could not obtain the lock in time.");
-      this.name = "LockTimeoutError";
-    }
-  };
-  var SHEET = {
-    readme: "README",
-    settings: "Settings",
-    teachers: "Teachers",
-    roster: "Roster",
-    players: "Players",
-    campaign: "Campaign",
-    secrets: "Secrets",
-    bonus: "BonusBank",
-    audit: "Audit"
-  };
-  var HEADERS = {
-    Settings: ["setting", "value"],
-    Teachers: ["teacher email", "name", "status (active)"],
-    Roster: ["student email", "nickname", "status (active / removed)", "added", "removed", "removed by"],
-    Players: ["student email", "game data (do not edit)", "nickname", "coins", "lifetime coins", "updated"],
-    Campaign: ["key", "game data (do not edit)", "updated"],
-    Secrets: ["key", "value (private)"],
-    BonusBank: ["id", "question", "choice A", "choice B", "choice C", "choice D", "correct (A-D)", "explanation"],
-    Audit: ["time", "who", "action", "detail"]
-  };
-  var CELL_LIMIT = 49e3;
-  var safeCell = (v) => /^[=+\-@]/.test(v) ? `'${v}` : v;
 
   // apps-script/src/core/bonusImport.ts
   var IMPORT_LIMITS = { maxRows: 500, maxBank: 2e3, prompt: 400, choice: 120, explanation: 600, text: 4e5 };
@@ -2051,147 +3402,6 @@ var MB = (() => {
     }
   };
 
-  // apps-script/src/sheets/tables.ts
-  var CLASSROOM_ID = "main";
-  function route(path2) {
-    var _a;
-    const m = /^classrooms\/([^/]+)(?:\/(.*))?$/.exec(path2);
-    if (m) {
-      if (m[1] !== CLASSROOM_ID) return null;
-      const rest = (_a = m[2]) != null ? _a : "";
-      if (rest === "") return { table: "classroom", key: CLASSROOM_ID };
-      if (rest === "battle/campaign") return { table: "campaign", key: "campaign" };
-      if (rest === "serverOnly/secrets") return { table: "secrets", key: "secrets" };
-      const k = /^(members|players)\/([^/]+)$/.exec(rest);
-      if (k) return { table: k[1] === "members" ? "member" : "player", key: k[2].toLowerCase() };
-      return null;
-    }
-    const t = /^teachers\/([^/]+)$/.exec(path2);
-    if (t) return { table: "teacher", key: t[1].toLowerCase() };
-    return null;
-  }
-  var str = (v) => (v === null || v === void 0 ? "" : String(v)).trim();
-  var iso = (ms) => typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : "";
-  var parseMs = (v) => {
-    if (v && typeof v === "object" && typeof v.getTime === "function") return v.getTime();
-    const s = str(v);
-    if (!s) return null;
-    const t = Date.parse(s);
-    return Number.isNaN(t) ? null : t;
-  };
-  var json = (doc) => {
-    const s = JSON.stringify(doc);
-    if (s.length > CELL_LIMIT) throw new Error("A game record is too large to store in one cell.");
-    return s;
-  };
-  var KEYED = {
-    member: {
-      sheet: SHEET.roster,
-      cols: 6,
-      decode: (r) => {
-        const email = str(r[0]).toLowerCase();
-        if (!email) return void 0;
-        const s = str(r[2]).toLowerCase();
-        const status = s === "" || s === "active" ? "active" : "removed";
-        const doc = { uid: email, displayName: str(r[1]) || email.split("@")[0], status };
-        const added = parseMs(r[3]);
-        if (added !== null) doc.approvedAt = added;
-        const removed = parseMs(r[4]);
-        if (removed !== null) doc.removedAt = removed;
-        if (str(r[5])) doc.removedBy = str(r[5]);
-        return doc;
-      },
-      encode: (key, d) => {
-        var _a, _b, _c;
-        return [key, safeCell(String((_a = d.displayName) != null ? _a : "")), String((_b = d.status) != null ? _b : "active"), iso(d.approvedAt), iso(d.removedAt), safeCell(String((_c = d.removedBy) != null ? _c : ""))];
-      }
-    },
-    player: {
-      sheet: SHEET.players,
-      cols: 6,
-      decode: (r) => {
-        const raw = str(r[1]);
-        if (!raw) return void 0;
-        try {
-          const d = JSON.parse(raw);
-          return d && typeof d === "object" ? d : void 0;
-        } catch (e) {
-          return void 0;
-        }
-      },
-      encode: (key, d) => {
-        var _a, _b, _c;
-        return [key, json(d), safeCell(String((_a = d.nickname) != null ? _a : "")), Number((_b = d.coins) != null ? _b : 0), Number((_c = d.lifetimeCoins) != null ? _c : 0), (/* @__PURE__ */ new Date()).toISOString()];
-      }
-    },
-    campaign: {
-      sheet: SHEET.campaign,
-      cols: 3,
-      decode: (r) => {
-        const raw = str(r[1]);
-        if (!raw) return void 0;
-        try {
-          return JSON.parse(raw);
-        } catch (e) {
-          return void 0;
-        }
-      },
-      encode: (key, d) => [key, json(d), (/* @__PURE__ */ new Date()).toISOString()]
-    },
-    teacher: {
-      sheet: SHEET.teachers,
-      cols: 3,
-      decode: (r) => {
-        const email = str(r[0]).toLowerCase();
-        if (!email) return void 0;
-        return { email, name: str(r[1]), status: str(r[2]).toLowerCase() === "active" ? "active" : "inactive" };
-      },
-      encode: (key, d) => {
-        var _a, _b;
-        return [key, safeCell(String((_a = d.name) != null ? _a : "")), String((_b = d.status) != null ? _b : "active")];
-      }
-    }
-  };
-  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt", "openTesting", "teacherCode", "classCode"];
-  function settingsToClassroom(rows) {
-    var _a;
-    const kv = /* @__PURE__ */ new Map();
-    for (const r of rows) if (str(r[0])) kv.set(str(r[0]), typeof r[1] === "string" ? r[1].trim() : r[1] === null || r[1] === void 0 ? "" : String(r[1]));
-    if (!kv.get("ownerEmail")) return void 0;
-    let settings = {};
-    try {
-      settings = JSON.parse(kv.get("gameSettings") || "{}");
-    } catch (e) {
-      settings = {};
-    }
-    return {
-      ownerUid: kv.get("ownerEmail").toLowerCase(),
-      name: kv.get("className") || "Math Boss class",
-      gradeLevel: kv.get("gradeLevel") || "Mixed",
-      timezone: kv.get("timeZone") || "UTC",
-      allowedDomains: (kv.get("allowedDomains") || "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
-      status: kv.get("classStatus") === "archived" ? "archived" : "active",
-      // TEST MODE ONLY: lets any Google visitor in without an email list. Off unless the owner types TRUE in the Settings sheet.
-      openTesting: ((_a = kv.get("openTesting")) == null ? void 0 : _a.toUpperCase()) === "TRUE",
-      classCode: (kv.get("classCode") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
-      teacherCode: kv.get("teacherCode") || "",
-      // never sent to the browser (see classroomInfo)
-      settings,
-      createdAt: Date.parse(kv.get("setupAt") || "") || void 0
-    };
-  }
-  function classroomToSettingRows(d) {
-    var _a, _b, _c, _d, _e;
-    return [
-      ["className", safeCell(String((_a = d.name) != null ? _a : ""))],
-      ["gradeLevel", String((_b = d.gradeLevel) != null ? _b : "Mixed")],
-      ["timeZone", String((_c = d.timezone) != null ? _c : "UTC")],
-      ["classStatus", d.status === "archived" ? "archived" : "active"],
-      ["gameSettings", json((_d = d.settings) != null ? _d : {})],
-      ["classCode", safeCell(String((_e = d.classCode) != null ? _e : ""))]
-    ];
-  }
-
   // apps-script/src/sheets/sheetsStore.ts
   var KEYED_TABLES = ["member", "player", "campaign", "teacher"];
   var isKeyed = (t) => KEYED_TABLES.includes(t);
@@ -2293,19 +3503,21 @@ var MB = (() => {
       this.stats.sheetReads += 1;
       return count > 0 ? this.backend.readRows(name, first, count, cols) : [];
     }
-    /** Row number of `key` in a keyed table (2-based, row 1 is the header), or 0 if absent. The cached index is verified on use. */
-    findRow(table, key, fresh) {
+    /** Row number of (class, key) in a keyed table (2-based, row 1 is the header), or 0 if absent. The cached index is verified on use. */
+    findRow(table, cls, key, fresh) {
       var _a, _b;
       const spec = KEYED[table];
       const idxName = `idx.${table}`;
+      const ik = `${cls}|${key}`;
+      const width = Math.max(1, spec.classCol + 1);
       if (!fresh) {
         const raw = this.cacheGet(idxName);
         if (raw) {
           try {
-            const row = JSON.parse(raw)[key];
+            const row = JSON.parse(raw)[ik];
             if (row) {
-              const cells = this.rows(spec.sheet, row, 1, 1)[0];
-              if (cells && String((_a = cells[0]) != null ? _a : "").trim().toLowerCase() === key) return row;
+              const cells = this.rows(spec.sheet, row, 1, width)[0];
+              if (cells && String((_a = cells[0]) != null ? _a : "").trim().toLowerCase() === key && rowClass(spec, cells) === cls) return row;
             }
           } catch (e) {
           }
@@ -2313,29 +3525,27 @@ var MB = (() => {
       }
       this.stats.sheetReads += 1;
       const last = this.backend.lastRow(spec.sheet);
-      const keys = last >= 2 ? this.rows(spec.sheet, 2, last - 1, 1) : [];
+      const keys = last >= 2 ? this.rows(spec.sheet, 2, last - 1, width) : [];
       const index = {};
       keys.forEach((r, i) => {
         var _a2;
         const k = String((_a2 = r[0]) != null ? _a2 : "").trim().toLowerCase();
-        if (k && !index[k]) index[k] = i + 2;
+        const id = `${rowClass(spec, r)}|${k}`;
+        if (k && !index[id]) index[id] = i + 2;
       });
       this.cachePut(idxName, JSON.stringify(index), 3600);
-      return (_b = index[key]) != null ? _b : 0;
+      return (_b = index[ik]) != null ? _b : 0;
     }
-    readKeyed(table, key, fresh) {
+    readKeyed(table, cls, key, fresh) {
       var _a;
       const spec = KEYED[table];
-      if (table === "campaign") {
-        const row2 = this.rows(spec.sheet, 2, 1, spec.cols)[0];
-        return row2 ? spec.decode(row2) : void 0;
-      }
-      const at = this.findRow(table, key, fresh);
+      const at = this.findRow(table, cls, key, fresh);
       if (!at) return void 0;
       const row = this.rows(spec.sheet, at, 1, spec.cols)[0];
-      return row && String((_a = row[0]) != null ? _a : "").trim().toLowerCase() === key ? spec.decode(row) : void 0;
+      return row && String((_a = row[0]) != null ? _a : "").trim().toLowerCase() === key && rowClass(spec, row) === cls ? spec.decode(row) : void 0;
     }
-    readAllKeyed(table) {
+    /** Every document of a table: of one class, or of every class when `cls` is null. Returns [class, key, doc]. */
+    readAllKeyed(table, cls) {
       var _a;
       const spec = KEYED[table];
       this.stats.sheetReads += 1;
@@ -2344,40 +3554,75 @@ var MB = (() => {
       const seen = /* @__PURE__ */ new Set();
       for (const r of last >= 2 ? this.rows(spec.sheet, 2, last - 1, spec.cols) : []) {
         const key = String((_a = r[0]) != null ? _a : "").trim().toLowerCase();
-        if (!key || seen.has(key)) continue;
+        const c = rowClass(spec, r);
+        if (!key || cls !== null && c !== cls || seen.has(`${c}|${key}`)) continue;
         const d = spec.decode(r);
         if (d) {
-          seen.add(key);
-          out.push([key, d]);
+          seen.add(`${c}|${key}`);
+          out.push([c, key, d]);
         }
       }
       return out;
     }
-    readSettings() {
+    readGlobals() {
       this.stats.sheetReads += 1;
       const last = this.backend.lastRow(SHEET.settings);
-      return settingsToClassroom(last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : []);
+      return settingsToGlobals(last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : []);
     }
-    readSecrets() {
+    classRows() {
+      if (!this.backend.hasSheet(SHEET.classes)) return [];
+      this.stats.sheetReads += 1;
+      const last = this.backend.lastRow(SHEET.classes);
+      return last >= 2 ? this.rows(SHEET.classes, 2, last - 1, 8) : [];
+    }
+    /** Ids of every class in the spreadsheet (a single-class spreadsheet that predates the Classes sheet is "main"). */
+    classIds() {
+      const ids = [];
+      for (const r of this.classRows()) {
+        const d = classRowToDoc(r);
+        if (d && !ids.includes(String(d.id))) ids.push(String(d.id));
+      }
+      if (!ids.includes(CLASSROOM_ID) && this.readGlobals()) ids.unshift(CLASSROOM_ID);
+      return ids;
+    }
+    /** Classes this person is on the roster of (active or removed). Read fresh: it decides what a student is shown. */
+    classesOf(email) {
+      return this.readAllKeyed("member", null).filter(([, k]) => k === email).map(([cls, , d]) => {
+        var _a;
+        return { cls, status: String((_a = d.status) != null ? _a : "active") };
+      });
+    }
+    /** A class's full document, or undefined when there is no such class. */
+    readClassroom(cls) {
+      const globals = this.readGlobals();
+      if (!globals) return void 0;
+      const row = this.classRows().map(classRowToDoc).find((d) => d && d.id === cls);
+      if (!row && cls !== CLASSROOM_ID) return void 0;
+      return { ...mergeClassroom(globals, row), id: cls };
+    }
+    /** Secrets are one key/value sheet. The first class uses plain keys; other classes use "<key>.<class id>". */
+    readSecrets(cls) {
       var _a;
       this.stats.sheetReads += 1;
       const last = this.backend.lastRow(SHEET.secrets);
       const out = {};
+      const suffix = cls === CLASSROOM_ID ? "" : `.${cls}`;
       for (const r of last >= 2 ? this.rows(SHEET.secrets, 2, last - 1, 2) : []) {
         const k = String((_a = r[0]) != null ? _a : "").trim();
-        if (k) out[k] = typeof r[1] === "string" ? r[1].trim() : r[1];
+        if (!k) continue;
+        if (suffix ? k.endsWith(suffix) : !/\.[a-z0-9]{3,12}$/.test(k)) out[suffix ? k.slice(0, -suffix.length) : k] = typeof r[1] === "string" ? r[1].trim() : r[1];
       }
       return Object.keys(out).length ? out : void 0;
     }
     /** A document read. `authoritative` readers (inside the lock) skip the cache for game state and membership. */
     readDoc(r, authoritative) {
-      const cacheName = `${r.table}.${r.key}`;
+      const cacheName = `${r.table}.${r.cls}.${r.key}`;
       switch (r.table) {
         case "classroom":
         case "secrets": {
           const hit = this.cacheGet(cacheName);
           if (hit) return JSON.parse(hit);
-          const d = r.table === "classroom" ? this.readSettings() : this.readSecrets();
+          const d = r.table === "classroom" ? this.readClassroom(r.cls) : this.readSecrets(r.cls);
           if (d) this.cachePut(cacheName, JSON.stringify(d), this.configTtl);
           return d;
         }
@@ -2386,13 +3631,13 @@ var MB = (() => {
           const hit = this.cacheGet("teachers.all");
           if (hit) map = JSON.parse(hit);
           else {
-            map = Object.fromEntries(this.readAllKeyed("teacher"));
+            map = Object.fromEntries(this.readAllKeyed("teacher", null).map(([, k, d]) => [k, d]));
             this.cachePut("teachers.all", JSON.stringify(map), this.configTtl);
           }
           return map[r.key];
         }
         case "member":
-          return this.readKeyed("member", r.key, authoritative);
+          return this.readKeyed("member", r.cls, r.key, authoritative);
         // membership is never served from the cache
         case "player":
         case "campaign": {
@@ -2400,7 +3645,7 @@ var MB = (() => {
             const hit = this.cacheGet(cacheName);
             if (hit) return JSON.parse(hit);
           }
-          const d = this.readKeyed(r.table, r.key, authoritative);
+          const d = this.readKeyed(r.table, r.cls, r.key, authoritative);
           if (d && !authoritative) this.cachePut(cacheName, JSON.stringify(d), 30);
           return d;
         }
@@ -2421,7 +3666,7 @@ var MB = (() => {
         var _a, _b;
         return ((_a = ORDER[a.r.table]) != null ? _a : 5) - ((_b = ORDER[b.r.table]) != null ? _b : 5);
       });
-      const touched = [...todo.map((t) => `${t.r.table}.${t.r.key}`), "teachers.all"];
+      const touched = [...todo.map((t) => `${t.r.table}.${t.r.cls}.${t.r.key}`), "teachers.all"];
       try {
         for (const { r, doc } of todo) this.writeDoc(r, doc);
       } catch (e) {
@@ -2430,53 +3675,48 @@ var MB = (() => {
       }
       this.cacheDrop(touched);
       for (const { r, doc } of todo) {
-        if (r.table === "player" || r.table === "campaign") this.cachePut(`${r.table}.${r.key}`, JSON.stringify(doc), this.stateTtl);
+        if (r.table === "player" || r.table === "campaign") this.cachePut(`${r.table}.${r.cls}.${r.key}`, JSON.stringify(doc), this.stateTtl);
       }
     }
     writeDoc(r, doc) {
       if (r.table === "classroom") {
-        this.writeSettingRows(classroomToSettingRows(doc));
+        this.writeClassRow(r.cls, doc);
         return;
       }
       if (r.table === "secrets") {
-        this.writeSecretRows(doc);
+        this.writeSecretRows(r.cls, doc);
         return;
       }
       if (!isKeyed(r.table)) throw new ServiceError("failed-precondition", "Unsupported record.");
       const spec = KEYED[r.table];
-      const row = spec.encode(r.key, doc);
+      const row = spec.encode(r.key, doc, r.cls);
       this.stats.sheetWrites += 1;
-      if (r.table === "campaign") {
-        if (this.backend.lastRow(spec.sheet) >= 2) this.backend.writeRows(spec.sheet, 2, [row]);
-        else this.backend.appendRows(spec.sheet, [row]);
-        return;
-      }
-      const at = this.findRow(r.table, r.key, true);
+      const at = this.findRow(r.table, r.cls, r.key, true);
       if (at) this.backend.writeRows(spec.sheet, at, [row]);
       else {
         this.backend.appendRows(spec.sheet, [row]);
         this.cacheDrop([`idx.${r.table}`]);
       }
     }
-    writeSettingRows(pairs) {
-      const last = this.backend.lastRow(SHEET.settings);
-      const existing = last >= 2 ? this.rows(SHEET.settings, 2, last - 1, 2) : [];
-      const add = [];
-      for (const [k, v] of pairs) {
-        const i = existing.findIndex((row) => {
-          var _a;
-          return String((_a = row[0]) != null ? _a : "").trim() === k;
-        });
-        this.stats.sheetWrites += 1;
-        if (i >= 0) this.backend.writeRows(SHEET.settings, i + 2, [[k, v]]);
-        else add.push([k, v]);
-      }
-      if (add.length) this.backend.appendRows(SHEET.settings, add);
+    writeClassRow(cls, doc) {
+      if (!CLASS_ID.test(cls)) throw new ServiceError("invalid-argument", "Invalid class.");
+      const row = classDocToRow(cls, doc);
+      this.stats.sheetWrites += 1;
+      const last = this.backend.lastRow(SHEET.classes);
+      const keys = last >= 2 ? this.rows(SHEET.classes, 2, last - 1, 1) : [];
+      const at = keys.findIndex((k) => {
+        var _a;
+        return String((_a = k[0]) != null ? _a : "").trim().toLowerCase() === cls;
+      });
+      if (at >= 0) this.backend.writeRows(SHEET.classes, at + 2, [row]);
+      else this.backend.appendRows(SHEET.classes, [row]);
     }
-    writeSecretRows(doc) {
+    writeSecretRows(cls, doc) {
       const last = this.backend.lastRow(SHEET.secrets);
       const existing = last >= 2 ? this.rows(SHEET.secrets, 2, last - 1, 2) : [];
-      for (const [k, v] of Object.entries(doc)) {
+      const suffix = cls === CLASSROOM_ID ? "" : `.${cls}`;
+      for (const [name, v] of Object.entries(doc)) {
+        const k = `${name}${suffix}`;
         const i = existing.findIndex((row) => {
           var _a;
           return String((_a = row[0]) != null ? _a : "").trim() === k;
@@ -2515,10 +3755,11 @@ var MB = (() => {
       return paths.map((p) => this.read(p));
     }
     list(collectionPath, where, limit) {
-      const table = collectionPath === `classrooms/${CLASSROOM_ID}/members` ? "member" : collectionPath === `classrooms/${CLASSROOM_ID}/players` ? "player" : null;
-      if (!table) return [];
+      const m = /^classrooms\/([^/]+)\/(members|players)$/.exec(collectionPath);
+      if (!m || !CLASS_ID.test(m[1])) return [];
+      const table = m[2] === "members" ? "member" : "player";
       const out = [];
-      for (const [key, doc] of this.store.readAllKeyed(table)) {
+      for (const [, key, doc] of this.store.readAllKeyed(table, m[1])) {
         const path2 = `${collectionPath}/${key}`;
         const effective = this.writes.has(path2) ? this.writes.get(path2) : doc;
         if (effective === null || effective === void 0) continue;
@@ -2528,8 +3769,8 @@ var MB = (() => {
       }
       return out;
     }
-    set(path2, data) {
-      this.writes.set(path2, JSON.parse(JSON.stringify(data)));
+    set(path2, data2) {
+      this.writes.set(path2, JSON.parse(JSON.stringify(data2)));
       this.memo.delete(path2);
     }
     delete(path2) {
@@ -2544,18 +3785,21 @@ var MB = (() => {
   };
   var CONSUMER = /* @__PURE__ */ new Set(["gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com"]);
   var norm2 = (v) => String(v != null ? v : "").trim();
-  function ensureSheet(env, name, report, opts = {}) {
+  function ensureSheet(env, name, report2, opts = {}) {
     const b = env.backend;
     const isNew = !b.hasSheet(name);
     if (isNew) {
       b.createSheet(name);
-      report.created.push(`sheet ${name}`);
-    } else report.kept.push(`sheet ${name}`);
+      report2.created.push(`sheet ${name}`);
+    } else report2.kept.push(`sheet ${name}`);
     const headers = HEADERS[name];
     if (headers) {
       const have = b.getHeader(name, headers.length);
       if (have.every((h) => !h)) b.setHeader(name, headers);
-      else if (have.some((h, i) => h && h !== headers[i])) report.warnings.push(`The header row of "${name}" was changed. Math Boss reads columns by position, so keep the column order.`);
+      else if (have.some((h, i) => !h && headers[i]) && have.every((h, i) => !h || h === headers[i])) {
+        b.setHeader(name, headers.map((h, i) => have[i] || h));
+        report2.created.push(`new column(s) on ${name}`);
+      } else if (have.some((h, i) => h && h !== headers[i])) report2.warnings.push(`The header row of "${name}" was changed. Math Boss reads columns by position, so keep the column order.`);
       b.freezeHeader(name);
       b.plainText(name);
     }
@@ -2564,10 +3808,10 @@ var MB = (() => {
   }
   function runSetup(env) {
     const b = env.backend;
-    const report = { ok: false, created: [], kept: [], warnings: [], timeZone: "", owner: "", allowedDomains: "", triggers: [] };
+    const report2 = { ok: false, created: [], kept: [], warnings: [], timeZone: "", owner: "", allowedDomains: "", triggers: [] };
     const runner = env.runnerEmail().trim().toLowerCase();
     if (!runner || !runner.includes("@")) throw new SetupError("Setup could not tell which Google account is running it. Sign in and run it again.");
-    ensureSheet(env, SHEET.settings, report);
+    ensureSheet(env, SHEET.settings, report2);
     const settings = readSettings(b);
     const sheetId = b.spreadsheetId();
     const hasData = ["Roster", "Players", "Campaign"].some((n) => b.hasSheet(n) && b.lastRow(n) >= 2);
@@ -2582,25 +3826,26 @@ var MB = (() => {
     } else if (priorOwner === runner && priorSheet && priorSheet !== sheetId && hasData) {
       throw new SetupError("This spreadsheet looks like a copy of a class that already has students and progress. Math Boss will not touch it. Start from a clean copy of the master template.");
     }
-    for (const n of [SHEET.teachers, SHEET.roster]) ensureSheet(env, n, report, { protect: `Math Boss ${n}: edit through the Math Boss page when possible` });
-    ensureSheet(env, SHEET.players, report, { protect: "Math Boss game data. Do not edit." });
-    ensureSheet(env, SHEET.campaign, report, { protect: "Math Boss game data. Do not edit." });
-    ensureSheet(env, SHEET.secrets, report, { hidden: true, protect: "Math Boss private data." });
-    ensureSheet(env, SHEET.bonus, report, { hidden: true, protect: "Math Boss Bonus Questions. Students must never see this sheet." });
-    ensureSheet(env, SHEET.audit, report, {});
+    ensureSheet(env, SHEET.classes, report2, { protect: "Math Boss classes. Edit through the Math Boss page when possible." });
+    for (const n of [SHEET.teachers, SHEET.roster]) ensureSheet(env, n, report2, { protect: `Math Boss ${n}: edit through the Math Boss page when possible` });
+    ensureSheet(env, SHEET.players, report2, { protect: "Math Boss game data. Do not edit." });
+    ensureSheet(env, SHEET.campaign, report2, { protect: "Math Boss game data. Do not edit." });
+    ensureSheet(env, SHEET.secrets, report2, { hidden: true, protect: "Math Boss private data." });
+    ensureSheet(env, SHEET.bonus, report2, { hidden: true, protect: "Math Boss Bonus Questions. Students must never see this sheet." });
+    ensureSheet(env, SHEET.audit, report2, {});
     if (b.hasSheet("Sheet1") && b.lastRow("Sheet1") === 0) b.deleteSheet("Sheet1");
     let tz = norm2(settings.get("timeZone"));
     if (!tz) tz = env.scriptTimeZone();
     if (!env.validateTimeZone(tz)) {
       throw new SetupError(`The time zone "${tz}" in the Settings sheet is not recognized. Use a name like America/Chicago or America/New_York, then run Setup again.`);
     }
-    report.timeZone = tz;
+    report2.timeZone = tz;
     if (b.getTimeZone() !== tz) {
       b.setTimeZone(tz);
-      report.created.push(`spreadsheet time zone set to ${tz}`);
+      report2.created.push(`spreadsheet time zone set to ${tz}`);
     }
     const scriptTz = env.scriptTimeZone();
-    if (scriptTz !== tz) report.warnings.push(`The script's own time zone is ${scriptTz}. Math Boss uses ${tz} for the class, but you can also set it under Project Settings so the Apps Script editor matches.`);
+    if (scriptTz !== tz) report2.warnings.push(`The script's own time zone is ${scriptTz}. Math Boss uses ${tz} for the class, but you can also set it under Project Settings so the Apps Script editor matches.`);
     const domain = runner.slice(runner.indexOf("@") + 1);
     const defaults = {
       className: "My Math Boss class",
@@ -2618,27 +3863,28 @@ var MB = (() => {
       classCode: makeClassCode(env.uuid())
     };
     const forced = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
-    upsertSettings(b, settings, defaults, forced, report);
+    upsertSettings(b, settings, defaults, forced, report2);
     const after = readSettings(b);
-    report.owner = norm2(after.get("ownerEmail"));
-    report.allowedDomains = norm2(after.get("allowedDomains"));
-    if (!report.allowedDomains) {
-      report.warnings.push(
+    seedFirstClass(b, after, tz, report2);
+    report2.owner = norm2(after.get("ownerEmail"));
+    report2.allowedDomains = norm2(after.get("allowedDomains"));
+    if (!report2.allowedDomains) {
+      report2.warnings.push(
         CONSUMER.has(domain) ? `You are signed in with a personal account (${domain}). Google only shares a visitor's email with the web app inside a Google Workspace school domain, so students cannot sign in. Use your school Google account to own this spreadsheet.` : "No school domain is set (Settings > allowedDomains), so every student is refused until you set it."
       );
     }
     if (norm2(after.get("openTesting")).toUpperCase() === "TRUE") {
-      report.warnings.push("OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss. To open the teacher page from a browser Google does not identify, use the code in Settings > teacherCode.");
+      report2.warnings.push("OPEN TESTING is ON (Settings > openTesting). Anyone with the link can join, and visitors Google does not identify are accepted without proof of who they are. Use it only for testing with fake data, and set it back to FALSE before real students use Math Boss. To open the teacher page from a browser Google does not identify, use the code in Settings > teacherCode.");
     }
     const t = b.lastRow(SHEET.teachers) >= 2 ? b.readRows(SHEET.teachers, 2, b.lastRow(SHEET.teachers) - 1, 3) : [];
     const mine = t.find((r) => norm2(r[0]).toLowerCase() === runner);
     if (!mine) {
       b.appendRows(SHEET.teachers, [[runner, "", "active"]]);
-      report.created.push(`teacher ${runner}`);
-    } else if (norm2(mine[2]).toLowerCase() !== "active") report.warnings.push(`${runner} is on the Teachers sheet but not marked active, so you cannot open the teacher page.`);
+      report2.created.push(`teacher ${runner}`);
+    } else if (norm2(mine[2]).toLowerCase() !== "active") report2.warnings.push(`${runner} is on the Teachers sheet but not marked active, so you cannot open the teacher page.`);
     if (b.lastRow(SHEET.secrets) < 2) {
       b.appendRows(SHEET.secrets, [["questionSalt", env.uuid().replace(/-/g, "")]]);
-      report.created.push("question secret");
+      report2.created.push("question secret");
     }
     if (b.lastRow(SHEET.bonus) < 2) {
       const letters = ["A", "B", "C", "D"];
@@ -2646,13 +3892,35 @@ var MB = (() => {
         SHEET.bonus,
         DEMO_BONUS_BANK.map((q) => [`sample-${q.id}`, safeCell(q.prompt), ...q.choices.map(safeCell), letters[q.correct], safeCell(q.explanation)])
       );
-      report.created.push("sample Bonus Questions");
-      report.warnings.push("The BonusBank sheet holds SAMPLE questions that are public on the internet. Replace them with your own before students use Bonus Questions.");
+      report2.created.push("sample Bonus Questions");
+      report2.warnings.push("The BonusBank sheet holds SAMPLE questions that are public on the internet. Replace them with your own before students use Bonus Questions.");
     }
-    report.triggers = ensureTriggers(env, sheetId, report);
+    report2.triggers = ensureTriggers(env, sheetId, report2);
     env.invalidateCache();
-    report.ok = true;
-    return report;
+    report2.ok = true;
+    return report2;
+  }
+  function seedFirstClass(b, settings, tz, report2) {
+    const last = b.lastRow(SHEET.classes);
+    const ids = last >= 2 ? b.readRows(SHEET.classes, 2, last - 1, 1).map((r) => norm2(r[0]).toLowerCase()) : [];
+    if (ids.includes(CLASSROOM_ID)) return;
+    let game = defaultSettings();
+    try {
+      game = JSON.parse(norm2(settings.get("gameSettings")) || "{}");
+    } catch (e) {
+      game = defaultSettings();
+    }
+    b.appendRows(SHEET.classes, [
+      classDocToRow(CLASSROOM_ID, {
+        name: norm2(settings.get("className")) || "My Math Boss class",
+        gradeLevel: norm2(settings.get("gradeLevel")) || "Mixed",
+        classCode: norm2(settings.get("classCode")),
+        status: norm2(settings.get("classStatus")) === "archived" ? "archived" : "active",
+        timezone: tz,
+        settings: game
+      })
+    ]);
+    report2.created.push("first class");
   }
   function readSettings(b) {
     const last = b.lastRow(SHEET.settings);
@@ -2660,7 +3928,7 @@ var MB = (() => {
     for (const r of last >= 2 ? b.readRows(SHEET.settings, 2, last - 1, 2) : []) if (norm2(r[0])) m.set(norm2(r[0]), r[1]);
     return m;
   }
-  function upsertSettings(b, have, defaults, forced, report) {
+  function upsertSettings(b, have, defaults, forced, report2) {
     const last = b.lastRow(SHEET.settings);
     const rows = last >= 2 ? b.readRows(SHEET.settings, 2, last - 1, 2) : [];
     const add = [];
@@ -2676,10 +3944,10 @@ var MB = (() => {
     }
     if (add.length) {
       b.appendRows(SHEET.settings, add);
-      report.created.push(`${add.length} setting(s)`);
+      report2.created.push(`${add.length} setting(s)`);
     }
   }
-  function ensureTriggers(env, sheetId, report) {
+  function ensureTriggers(env, sheetId, report2) {
     const out = [];
     const all = env.triggers.list();
     for (const [handler, create] of [
@@ -2690,8 +3958,8 @@ var MB = (() => {
       for (const extra of same.slice(1)) env.triggers.remove(extra.id);
       if (same.length === 0) {
         create();
-        report.created.push(`trigger ${handler}`);
-      } else report.kept.push(`trigger ${handler}`);
+        report2.created.push(`trigger ${handler}`);
+      } else report2.kept.push(`trigger ${handler}`);
       out.push(handler);
     }
     return out;
@@ -2921,6 +4189,7 @@ var MB = (() => {
       store,
       service,
       identity: { activeEmail, effectiveEmail },
+      directory: store,
       bonusImport: new BonusImporter(backend, locker, () => store.invalidateAll()),
       newCode: () => makeClassCode(Utilities.getUuid()),
       now: () => Date.now(),
@@ -2987,8 +4256,8 @@ ${text}`);
     },
     /** Hourly trigger: settles the shared battle so weekly events are saved even when nobody is online. */
     mbTick() {
-      const { service } = build();
-      service.tick();
+      const { service, store } = build();
+      for (const id of store.classIds()) service.tick(id);
     },
     /** Installable edit trigger: a hand edit of a Math Boss sheet drops cached copies so the next request reads the sheet. */
     mbOnEdit() {
@@ -3005,12 +4274,12 @@ ${text}`);
       ownerOnly();
       const env = setupEnv(true);
       try {
-        const report = runSetup(env);
+        const report2 = runSetup(env);
         try {
           PropertiesService.getScriptProperties().setProperty(SHEET_ID_PROP, env.backend.spreadsheetId());
         } catch (e) {
         }
-        return say("Math Boss is set up", [`Class spreadsheet (open this to see your data): https://docs.google.com/spreadsheets/d/${env.backend.spreadsheetId()}`, ...reportLines(report)]);
+        return say("Math Boss is set up", [`Class spreadsheet (open this to see your data): https://docs.google.com/spreadsheets/d/${env.backend.spreadsheetId()}`, ...reportLines(report2)]);
       } catch (e) {
         return say("Setup stopped", [e instanceof Error ? e.message : String(e)]);
       }

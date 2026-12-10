@@ -24,8 +24,9 @@ import {
   type SettleContext,
 } from '../../../src/game/campaign';
 import { coinsForAttempts } from '../../../src/game/actions';
-import { generateDailyQuestion, parseAnswer, ALL_SKILLS } from '../../../src/game/questions';
-import { bonusForWeek, type BonusBankSource } from './bonusBank';
+import { generateDailyQuestion, parseAnswer, sameAnswer, ALL_SKILLS } from '../../../src/game/questions';
+import { recordTopicResult } from '../../../src/game/mastery';
+import { BONUS_PER_WEEK, bonusForWeek, type BonusBankSource, type BonusQuestion } from './bonusBank';
 import { defaultSettings } from '../../../src/game/sample';
 import { isMaxed, upgradeCost } from '../../../src/game/upgrades';
 import { weekdayIndexZ, isValidTimeZone } from '../../../src/game/zoned';
@@ -94,6 +95,13 @@ const path = {
 
 export const DOC_PATHS = path;
 
+/** The Bonus Questions a class may be asked: the bank minus the ones its teacher turned off. Null when too few remain (fail closed). */
+export function liveBank(bank: BonusQuestion[], settings: Settings): BonusQuestion[] | null {
+  const off = new Set(settings.disabledBonus ?? []);
+  const live = bank.filter((q) => !off.has(q.id));
+  return live.length >= BONUS_PER_WEEK ? live : null;
+}
+
 const msOf = (v: unknown): number | null => {
   if (typeof v === 'number') return v;
   const t = v as { toMillis?: () => number } | null;
@@ -114,6 +122,7 @@ export function normalizeSettings(raw: unknown): Settings {
     dailyQuestions: dq,
     difficultyPreset: r.difficultyPreset === 'foundations' || r.difficultyPreset === 'challenge' ? r.difficultyPreset : 'balanced',
     skills: skills.length ? skills : d.skills,
+    disabledBonus: [...new Set((Array.isArray(r.disabledBonus) ? r.disabledBonus : []).filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64))].slice(0, 500),
     bossDifficulty: r.bossDifficulty === 'easy' || r.bossDifficulty === 'hard' ? r.bossDifficulty : 'normal',
     bonusEnabled: r.bonusEnabled !== false,
   };
@@ -204,16 +213,18 @@ export class GameService {
       if (r.index !== index) return fail('stale', 'That question was already completed. Loading your current question.');
       const value = parseAnswer(r.answer as string);
       if (value === null) return fail('not-a-number', 'Please enter a number.');
-      if (value !== question.answer) {
+      if (!sameAnswer(value, question.answer)) {
         // One attempt only: no retry, no coins. The worked steps are revealed now (never before), the question is retired
         // (it cannot be answered again for credit), and a fresh variant of the same skill comes next.
         if ((week.missed ?? 0) >= LIMITS.maxMissesPerWeek) return fail('too-many-misses', 'You have used all of this week\'s practice misses. Ask your teacher for help.');
         week.missed = (week.missed ?? 0) + 1;
         week.retest = question.skill;
+        recordTopicResult(player, question.skill, false);
         return { ok: true, correct: false, prompt: question.prompt, answer: question.answer, steps: `${question.hints[0]} ${question.hints[1]}`.trim() };
       }
       const coins = coinsForAttempts(1);
       const wasRetest = week.retest === question.skill;
+      recordTopicResult(player, question.skill, true);
       player.coins += coins;
       player.lifetimeCoins += coins;
       player.lifetimeQuestions = (player.lifetimeQuestions ?? 0) + 1;
@@ -228,13 +239,22 @@ export class GameService {
     }) as Promise<SubmitDailyReply>;
   }
 
+  /** What a teacher sees when choosing which Bonus Questions to use: the whole bank with each question's on/off state. */
+  async bonusOverview(settings: Settings): Promise<{ id: string; prompt: string; choices: string[]; correct: number; explanation: string; enabled: boolean }[] | null> {
+    const bank = await this.bonusBank.load();
+    if (!bank) return null;
+    const off = new Set(settings.disabledBonus ?? []);
+    return bank.map((q) => ({ ...q, enabled: !off.has(q.id) }));
+  }
+
   async getBonus(caller: Caller, req: DailyReq): Promise<BonusListReply> {
     const r = exactKeys(req, ['classroomId', 'requestId']);
     const bank = await this.bonusBank.load();
     return this.run(caller, r.classroomId as string, 'getBonus', { mutating: false, settle: 'lazy' }, (p) => {
-      if (!p.settings.bonusEnabled || !bank) return { ok: true, enabled: false, questions: [] };
+      const live = bank ? liveBank(bank, p.settings) : null;
+      if (!p.settings.bonusEnabled || !live) return { ok: true, enabled: false, questions: [] };
       const week = p.player!.week!;
-      const questions = bonusForWeek(bank, p.campaign.weekIndex).map((q, index) => {
+      const questions = bonusForWeek(live, p.campaign.weekIndex).map((q, index) => {
         const a = week.bonus[`${p.campaign.weekIndex}:${index}`];
         return {
           index,
@@ -252,9 +272,10 @@ export class GameService {
     if (!Number.isInteger(r.index) || !Number.isInteger(r.choice)) throw new ServiceError('invalid-argument', 'Invalid choice.');
     const bank = await this.bonusBank.load();
     return this.run(caller, r.classroomId as string, 'submitBonus', { mutating: true, requestId: r.requestId as string, settle: 'force' }, (p) => {
-      if (!p.settings.bonusEnabled || !bank) return fail('disabled', 'Bonus Questions are not available right now.');
+      const live = bank ? liveBank(bank, p.settings) : null;
+      if (!p.settings.bonusEnabled || !live) return fail('disabled', 'Bonus Questions are not available right now.');
       const player = p.player!;
-      const question = bonusForWeek(bank, p.campaign.weekIndex)[r.index as number];
+      const question = bonusForWeek(live, p.campaign.weekIndex)[r.index as number];
       if (!question) return fail('unknown', 'Unknown bonus question.');
       const key = `${p.campaign.weekIndex}:${r.index}`;
       if (player.week!.bonus[key]) return fail('locked', 'This question is already answered and locked.'); // one attempt, no retry through the API
@@ -393,9 +414,8 @@ export class GameService {
    * Scheduled maintenance (hourly trigger): settles the shared campaign up to the server's time so week rollovers and boss events are
    * saved even when nobody is signed in. Writes only when something discrete happened. Safe to repeat.
    */
-  async tick(): Promise<{ ok: true; wrote: boolean } | Fail> {
+  async tick(cid = 'main'): Promise<{ ok: true; wrote: boolean } | Fail> {
     return this.store.runTransaction(async (tx) => {
-      const cid = 'main';
       const [classroom, campaignRaw] = await tx.getMany<Doc>([path.classroom(cid), path.campaign(cid)]);
       if (!classroom || classroom.status !== 'active') return fail('no-class', 'No active class is set up yet.');
       const now = await this.clock(tx);
