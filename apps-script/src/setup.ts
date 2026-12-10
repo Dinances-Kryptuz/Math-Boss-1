@@ -1,5 +1,6 @@
 // First-time setup and health checks. Everything here is idempotent: running it again never erases data, never duplicates a
 // sheet, a row or a trigger, and refuses (instead of overwriting) when it finds something that looks like another class's data.
+import { makeClassCode } from './core/classCode';
 import { defaultSettings } from '../../src/game/sample';
 import { DEMO_BONUS_BANK } from '../../src/game/questions';
 import { upgradeCost } from '../../src/game/upgrades';
@@ -131,6 +132,7 @@ export function runSetup(env: SetupEnv): SetupReport {
     setupAt: new Date(env.now()).toISOString(),
     openTesting: 'FALSE',
     teacherCode: env.uuid().replace(/-/g, '').slice(0, 16),
+    classCode: makeClassCode(env.uuid()),
   };
   const forced: Partial<Record<string, string>> = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
   upsertSettings(b, settings, defaults, forced, report);

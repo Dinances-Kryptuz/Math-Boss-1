@@ -263,22 +263,29 @@ describe('a standalone script made at script.google.com (not opened from a sheet
   });
 });
 
-describe('open testing mode through the generated Code.gs', () => {
-  it('is closed by default, and with openTesting = TRUE an unidentified browser becomes a guest student only', () => {
+describe('open testing mode and class codes through the generated Code.gs', () => {
+  it('is closed by default; with openTesting = TRUE a browser token joins with the class code and is never a teacher', () => {
     const b = ready(0);
     const guest = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
-    const call = (as: string, name: string, token = '') => {
+    const call = (as: string, name: string, args: object = {}, token = '') => {
       b.mock.session.active = as;
-      return JSON.parse(b.gs.mbCall(name, '{}', token)) as Record<string, any>;
+      return JSON.parse(b.gs.mbCall(name, JSON.stringify(args), token)) as Record<string, any>;
     };
-    assert.equal(call('', 'whoAmI', guest).ok, false);
-    const row = b.sheet('Settings').find((r) => r[0] === 'openTesting')!;
-    assert.equal(row[1], 'FALSE');
-    row[1] = 'TRUE';
+    assert.equal(call('', 'whoAmI', {}, guest).ok, false);
+    const settings = (k: string) => b.sheet('Settings').find((r) => r[0] === k)!;
+    assert.equal(settings('openTesting')[1], 'FALSE');
+    settings('openTesting')[1] = 'TRUE';
     b.gs.mbOnEdit();
-    const who = call('', 'whoAmI', guest);
-    assert.ok(who.ok && who.role === 'student', JSON.stringify(who));
-    assert.equal(call('', 'roster', guest).ok, false);
-    assert.ok(call(OWNER, 'whoAmI', guest).role === 'teacher');
+    const code = String(settings('classCode')[1]);
+    assert.match(code, /^[2-9A-HJ-NP-Z]{6}$/);
+    const none = call('', 'whoAmI', {}, guest);
+    assert.ok(none.ok && none.role === 'none' && none.testing === true);
+    assert.equal(call('', 'joinClass', { code: 'NOPE22' }, guest).ok, false);
+    assert.ok(call('', 'joinClass', { code }, guest).ok);
+    assert.equal(call('', 'whoAmI', {}, guest).role, 'student');
+    assert.equal(call('', 'roster', {}, guest).ok, false);
+    const tcode = String(settings('teacherCode')[1]);
+    assert.ok(call('', 'claimTeacher', { code: tcode }, guest).ok);
+    assert.equal(call('', 'whoAmI', {}, guest).role, 'teacher');
   });
 });

@@ -8,6 +8,7 @@
 //      an owner mismatch means someone copied the code into another account: both are refused.
 //   4. Role comes from the protected Teachers and Roster sheets, read on the server for every call.
 import type { BonusImporter } from './sheets/bonusSheet';
+import { CODE_LENGTH, makeClassCode, normalizeCode, safeEqual } from './core/classCode';
 import { PROJECT_KEYS, UPGRADE_KEYS } from '../../src/game/constants';
 import { isValidTimeZone } from '../../src/game/zoned';
 import { GRADE_LEVELS, NAME_MAX, validateDisplayName, validateSettings } from '../../src/cloud/validation';
@@ -36,13 +37,15 @@ export interface AppDeps {
   log?: (msg: string) => void;
   /** Teacher question import (writes the private BonusBank sheet). Absent = import unavailable. */
   bonusImport?: BonusImporter;
+  /** A fresh random class code (the server's own randomness). */
+  newCode?: () => string;
 }
 
 type Json = Record<string, unknown>;
 const EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
 const GAME_CALLS = new Set(['sync', 'getDaily', 'submitDaily', 'getBonus', 'submitBonus', 'upgrade', 'donate']);
 const OPEN_TESTING_CALLS = new Set(['claimTeacher']);
-const TEACHER_CALLS = new Set(['roster', 'addStudents', 'setStudentStatus', 'updateClassroom', 'importBonus']);
+const TEACHER_CALLS = new Set(['roster', 'addStudents', 'setStudentStatus', 'updateClassroom', 'importBonus', 'newClassCode']);
 
 const fail = (code: string, reason: string): Fail => ({ ok: false, code, reason });
 
@@ -55,9 +58,11 @@ export interface ClassroomInfo {
   settings: ReturnType<typeof normalizeSettings>;
   /** TEST MODE flag, so the page can show a warning banner. */
   openTesting: boolean;
+  /** Only sent to teachers. */
+  classCode?: string;
 }
 
-const classroomInfo = (d: Doc): ClassroomInfo => ({
+const classroomInfo = (d: Doc, forTeacher = false): ClassroomInfo => ({
   id: CLASSROOM,
   name: String(d.name ?? 'Math Boss class'),
   gradeLevel: String(d.gradeLevel ?? 'Mixed'),
@@ -65,6 +70,7 @@ const classroomInfo = (d: Doc): ClassroomInfo => ({
   status: d.status === 'archived' ? 'archived' : 'active',
   settings: normalizeSettings(d.settings),
   openTesting: d.openTesting === true,
+  ...(forTeacher ? { classCode: String(d.classCode ?? '') } : {}),
 });
 
 function exact(args: unknown, allowed: string[]): Json {
@@ -95,14 +101,14 @@ async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: str
   // The visitor's identity is read first and synchronously (one value per request).
   let email = String(deps.identity.activeEmail() ?? '').trim().toLowerCase();
 
-  // 1. Is there a class, deployed correctly? (TEST MODE changes who may call, so it is read before identity is judged.)
+  // 1. Is there a class? (Testing mode changes how visitors are identified, so it is read before identity is judged.)
   const classroom = await deps.store.runTransaction((tx) => tx.get<Doc>(DOC_PATHS.classroom(CLASSROOM)));
   const testing = !!classroom && classroom.openTesting === true;
 
-  // 2. Who is calling? Only the server-resolved Google account counts. In TEST MODE only, a visitor Google does not identify is
-  //    accepted as a throwaway guest student identified by a random browser token. A guest is NEVER a teacher.
+  // 2. Who is calling? Normally only the server-resolved Google account counts. In TESTING MODE only, identity is a random token kept
+  //    in the browser instead, so one person can try several students and a teacher with no Google accounts at all.
   let guest = false;
-  if (!email && testing && GUEST_ID.test(guestId)) {
+  if (testing && GUEST_ID.test(guestId)) {
     email = `guest-${guestId}@guest.mathboss.invalid`;
     guest = true;
   }
@@ -127,7 +133,6 @@ async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: str
     const t = await tx.get<Doc>(DOC_PATHS.teacher(email));
     return !!t && t.status === 'active';
   });
-  if (testing && !teacher) await enrollTester(deps, email, guest);
 
   if (name === 'whoAmI') {
     exact(args, []);
@@ -138,7 +143,7 @@ async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: str
           return !!m && m.status === 'active';
         });
     const role: 'teacher' | 'student' | 'none' = teacher ? 'teacher' : member ? 'student' : 'none';
-    return { ok: true, version: API_VERSION, role, email: role === 'none' ? '' : email, classroom: role === 'none' ? null : classroomInfo(classroom) };
+    return { ok: true, version: API_VERSION, role, testing, email: role === 'none' ? '' : email, classroom: role === 'none' ? null : classroomInfo(classroom, role === 'teacher') };
   }
   if (classroom.status !== 'active') throw new ServiceError('failed-precondition', 'This class is archived.');
 
@@ -146,6 +151,11 @@ async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: str
     // TEST MODE only: a visitor Google does not identify can prove they are the teacher with the code in the Settings sheet.
     if (!testing) throw new ServiceError('permission-denied', 'That is only available in open testing mode.');
     return claimTeacher(deps, caller, String(classroom.teacherCode ?? ''), exact(args, ['code']));
+  }
+
+  if (name === 'joinClass') {
+    if (teacher) throw new ServiceError('failed-precondition', 'You are already the teacher of this class.');
+    return joinClass(deps, caller, String(classroom.classCode ?? ''), guest, exact(args, ['code', 'nickname']));
   }
 
   if (GAME_CALLS.has(name)) {
@@ -171,6 +181,7 @@ async function dispatch(deps: AppDeps, name: string, args: unknown, guestId: str
       case 'addStudents': return addStudents(deps, caller, domains, exact(args, ['students']));
       case 'setStudentStatus': return setStudentStatus(deps, caller, exact(args, ['email', 'status']));
       case 'importBonus': return importBonus(deps, caller, exact(args, ['text', 'mode', 'commit']));
+      case 'newClassCode': exact(args, []); return newClassCode(deps, caller);
       default: return updateClassroom(deps, caller, exact(args, ['name', 'gradeLevel', 'timezone', 'settings']));
     }
   }
@@ -190,10 +201,7 @@ async function importBonus(deps: AppDeps, caller: Caller, a: Json): Promise<Json
 
 async function claimTeacher(deps: AppDeps, caller: Caller, real: string, a: Json): Promise<Json> {
   const given = typeof a.code === 'string' ? a.code.trim().toLowerCase() : '';
-  // Compare every character so the time taken does not reveal how much of a guess was right.
-  let diff = real.length === 16 ? 0 : 1;
-  for (let i = 0; i < 16; i++) diff |= (given.charCodeAt(i) || 0) ^ (real.toLowerCase().charCodeAt(i) || 1);
-  if (given.length !== 16 || diff !== 0) throw new ServiceError('permission-denied', 'That teacher code is not right. It is in the Settings sheet, on the teacherCode row.');
+  if (real.length !== 16 || !safeEqual(given, real.toLowerCase())) throw new ServiceError('permission-denied', 'That teacher code is not right. It is in the Settings sheet, on the teacherCode row.');
   await deps.store.runTransaction(async (tx) => {
     tx.set(DOC_PATHS.teacher(caller.uid), { email: caller.uid, status: 'active', via: 'teacher-code' });
   }, { write: true });
@@ -201,18 +209,42 @@ async function claimTeacher(deps: AppDeps, caller: Caller, real: string, a: Json
   return { ok: true };
 }
 
-/** TEST MODE: a visitor who is not on the list joins the class on their first visit. A student a teacher removed stays removed. */
-async function enrollTester(deps: AppDeps, email: string, guest: boolean): Promise<void> {
-  const path = DOC_PATHS.member(CLASSROOM, email);
-  const known = await deps.store.runTransaction((tx) => tx.get<Doc>(path));
-  if (known) return;
+/** A student joins the class by typing the class code. Identity (a school account, or a testing-mode browser) is already proven. */
+async function joinClass(deps: AppDeps, caller: Caller, real: string, guest: boolean, a: Json): Promise<Json> {
+  const given = normalizeCode(a.code);
+  if (real.length !== CODE_LENGTH || given.length !== CODE_LENGTH || !safeEqual(given, normalizeCode(real))) {
+    throw new ServiceError('permission-denied', 'That class code is not right. Check it with your teacher and try again.');
+  }
+  let nickname = '';
+  if (a.nickname !== undefined && a.nickname !== '') {
+    const v = validateDisplayName(String(a.nickname));
+    if (!v.ok) throw new ServiceError('invalid-argument', v.error);
+    nickname = v.value;
+  }
+  const path = DOC_PATHS.member(CLASSROOM, caller.uid);
   const now = deps.now();
-  await deps.store.runTransaction(async (tx) => {
-    if (await tx.get<Doc>(path)) return;
+  const out = await deps.store.runTransaction(async (tx) => {
+    const m = await tx.get<Doc>(path);
+    if (m) return m.status === 'active' ? { ok: true, joined: false } : fail('permission-denied', 'Your teacher removed you from this class. Ask them to add you back.');
     const members = await tx.list<Doc>(`classrooms/${CLASSROOM}/members`);
-    if (members.filter(([, m]) => m.status === 'active').length >= LIMITS.maxRoster) throw new ServiceError('failed-precondition', 'The class is full.');
-    tx.set(path, { uid: email, displayName: guest ? `Guest ${email.slice(6, 10)}` : defaultNickname(email), status: 'active', approvedAt: now, joinedBy: 'open-testing' });
+    if (members.filter(([, x]) => x.status === 'active').length >= LIMITS.maxRoster) return fail('failed-precondition', 'This class is full.');
+    tx.set(path, { uid: caller.uid, displayName: nickname || (guest ? `Guest ${caller.uid.slice(6, 10)}` : defaultNickname(caller.uid)), status: 'active', approvedAt: now, joinedBy: 'class-code' });
+    return { ok: true, joined: true };
   }, { write: true });
+  return out as Json;
+}
+
+async function newClassCode(deps: AppDeps, caller: Caller): Promise<Json> {
+  const make = deps.newCode ?? (() => makeClassCode(Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join('')));
+  const out = await deps.store.runTransaction(async (tx) => {
+    const cur = await tx.get<Doc>(DOC_PATHS.classroom(CLASSROOM));
+    if (!cur) return fail('not-found', 'Classroom not found.');
+    const next: Doc = { ...cur, classCode: make() };
+    tx.set(DOC_PATHS.classroom(CLASSROOM), next);
+    return { ok: true, classroom: classroomInfo(next, true) };
+  }, { write: true });
+  if ((out as Json).ok) deps.audit?.(caller.uid, 'newClassCode', 'class code replaced');
+  return out as Json;
 }
 
 async function roster(deps: AppDeps, _args: Json): Promise<Json> {
@@ -326,7 +358,7 @@ async function updateClassroom(deps: AppDeps, caller: Caller, a: Json): Promise<
       next.settings = normalizeSettings(merged.value);
     }
     tx.set(DOC_PATHS.classroom(CLASSROOM), next);
-    return { ok: true, classroom: classroomInfo(next) };
+    return { ok: true, classroom: classroomInfo(next, true) };
   }, { write: true });
   if ((out as Json).ok) deps.audit?.(caller.uid, 'updateClassroom', Object.keys(a).join(','));
   return out as Json;

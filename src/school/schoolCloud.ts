@@ -34,15 +34,21 @@ export function createSchoolCloud(t: Transport): SchoolCloud {
   return {
     async whoAmI(): Promise<WhoAmI> {
       const r = await strict('whoAmI', {});
-      return { role: r.role as WhoAmI['role'], email: String(r.email ?? ''), classroom: (r.classroom as Classroom | null) ?? null };
+      return { role: r.role as WhoAmI['role'], email: String(r.email ?? ''), classroom: (r.classroom as Classroom | null) ?? null, testing: r.testing === true };
     },
     claimTeacher: async (code) => void (await strict('claimTeacher', { code })),
+    joinClass: async (code, nickname) => void (await strict('joinClass', { code, ...(nickname ? { nickname } : {}) })),
     game: api,
     teacher: {
       listRoster: async () => (await strict('roster', {})).students as never,
       addStudents: async (students) => (await strict('addStudents', { students })).results as { email: string; result: AddResult }[],
       importBonus: async (text, mode, commit) => (await strict('importBonus', { text, mode, commit })).result as never,
       setStudentStatus: async (email, status) => void (await strict('setStudentStatus', { email, status })),
+      newClassCode: async () => {
+        const r = await strict('newClassCode', {});
+        if (!r.classroom) throw new CloudError('unknown', 'The server did not return the class.');
+        return r.classroom as Classroom;
+      },
       updateClassroom: async (patch) => {
         const r = await strict('updateClassroom', patch);
         if (!r.classroom) throw new CloudError('unknown', 'The server did not return the class.');

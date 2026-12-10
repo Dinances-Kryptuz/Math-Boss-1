@@ -1463,6 +1463,23 @@ var MB = (() => {
     return { id: `${week}:${index}`, skill: q.skill, difficulty: q.difficulty, type: q.type, prompt: q.prompt, choices: q.choices };
   }
 
+  // apps-script/src/core/classCode.ts
+  var CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  var CODE_LENGTH = 6;
+  function makeClassCode(randomHex) {
+    const hex = String(randomHex).replace(/[^a-fA-F0-9]/g, "");
+    let out = "";
+    for (let i = 0; i < CODE_LENGTH; i++) out += CODE_ALPHABET[parseInt(hex.slice(i * 2, i * 2 + 2).padEnd(2, "0"), 16) % 32];
+    return out;
+  }
+  var normalizeCode = (s) => String(typeof s === "string" ? s : "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  function safeEqual(a, b) {
+    let diff = a.length === b.length ? 0 : 1;
+    const n = Math.max(a.length, b.length);
+    for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 1);
+    return diff === 0;
+  }
+
   // src/cloud/validation.ts
   var GRADE_LEVELS = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "Mixed"];
   var NAME_MAX = 60;
@@ -1494,10 +1511,10 @@ var MB = (() => {
   var EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
   var GAME_CALLS = /* @__PURE__ */ new Set(["sync", "getDaily", "submitDaily", "getBonus", "submitBonus", "upgrade", "donate"]);
   var OPEN_TESTING_CALLS = /* @__PURE__ */ new Set(["claimTeacher"]);
-  var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom", "importBonus"]);
+  var TEACHER_CALLS = /* @__PURE__ */ new Set(["roster", "addStudents", "setStudentStatus", "updateClassroom", "importBonus", "newClassCode"]);
   var fail2 = (code, reason) => ({ ok: false, code, reason });
-  var classroomInfo = (d) => {
-    var _a, _b, _c;
+  var classroomInfo = (d, forTeacher = false) => {
+    var _a, _b, _c, _d;
     return {
       id: CLASSROOM,
       name: String((_a = d.name) != null ? _a : "Math Boss class"),
@@ -1505,7 +1522,8 @@ var MB = (() => {
       timezone: String((_c = d.timezone) != null ? _c : "UTC"),
       status: d.status === "archived" ? "archived" : "active",
       settings: normalizeSettings(d.settings),
-      openTesting: d.openTesting === true
+      openTesting: d.openTesting === true,
+      ...forTeacher ? { classCode: String((_d = d.classCode) != null ? _d : "") } : {}
     };
   };
   function exact(args, allowed) {
@@ -1531,12 +1549,12 @@ var MB = (() => {
   }
   var GUEST_ID = /^[a-f0-9]{24,48}$/;
   function dispatch(deps, name, args, guestId) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     let email = String((_a = deps.identity.activeEmail()) != null ? _a : "").trim().toLowerCase();
     const classroom = deps.store.runTransaction((tx) => tx.get(DOC_PATHS.classroom(CLASSROOM)));
     const testing = !!classroom && classroom.openTesting === true;
     let guest = false;
-    if (!email && testing && GUEST_ID.test(guestId)) {
+    if (testing && GUEST_ID.test(guestId)) {
       email = `guest-${guestId}@guest.mathboss.invalid`;
       guest = true;
     }
@@ -1558,7 +1576,6 @@ var MB = (() => {
       const t = tx.get(DOC_PATHS.teacher(email));
       return !!t && t.status === "active";
     });
-    if (testing && !teacher) enrollTester(deps, email, guest);
     if (name === "whoAmI") {
       exact(args, []);
       const member = teacher ? false : deps.store.runTransaction((tx) => {
@@ -1566,12 +1583,16 @@ var MB = (() => {
         return !!m && m.status === "active";
       });
       const role = teacher ? "teacher" : member ? "student" : "none";
-      return { ok: true, version: API_VERSION, role, email: role === "none" ? "" : email, classroom: role === "none" ? null : classroomInfo(classroom) };
+      return { ok: true, version: API_VERSION, role, testing, email: role === "none" ? "" : email, classroom: role === "none" ? null : classroomInfo(classroom, role === "teacher") };
     }
     if (classroom.status !== "active") throw new ServiceError("failed-precondition", "This class is archived.");
     if (OPEN_TESTING_CALLS.has(name)) {
       if (!testing) throw new ServiceError("permission-denied", "That is only available in open testing mode.");
       return claimTeacher(deps, caller, String((_d = classroom.teacherCode) != null ? _d : ""), exact(args, ["code"]));
+    }
+    if (name === "joinClass") {
+      if (teacher) throw new ServiceError("failed-precondition", "You are already the teacher of this class.");
+      return joinClass(deps, caller, String((_e = classroom.classCode) != null ? _e : ""), guest, exact(args, ["code", "nickname"]));
     }
     if (GAME_CALLS.has(name)) {
       const a = args;
@@ -1605,6 +1626,9 @@ var MB = (() => {
           return setStudentStatus(deps, caller, exact(args, ["email", "status"]));
         case "importBonus":
           return importBonus(deps, caller, exact(args, ["text", "mode", "commit"]));
+        case "newClassCode":
+          exact(args, []);
+          return newClassCode(deps, caller);
         default:
           return updateClassroom(deps, caller, exact(args, ["name", "gradeLevel", "timezone", "settings"]));
       }
@@ -1624,26 +1648,48 @@ var MB = (() => {
   function claimTeacher(deps, caller, real, a) {
     var _a;
     const given = typeof a.code === "string" ? a.code.trim().toLowerCase() : "";
-    let diff = real.length === 16 ? 0 : 1;
-    for (let i = 0; i < 16; i++) diff |= (given.charCodeAt(i) || 0) ^ (real.toLowerCase().charCodeAt(i) || 1);
-    if (given.length !== 16 || diff !== 0) throw new ServiceError("permission-denied", "That teacher code is not right. It is in the Settings sheet, on the teacherCode row.");
+    if (real.length !== 16 || !safeEqual(given, real.toLowerCase())) throw new ServiceError("permission-denied", "That teacher code is not right. It is in the Settings sheet, on the teacherCode row.");
     deps.store.runTransaction((tx) => {
       tx.set(DOC_PATHS.teacher(caller.uid), { email: caller.uid, status: "active", via: "teacher-code" });
     }, { write: true });
     (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "claimTeacher", "teacher code used");
     return { ok: true };
   }
-  function enrollTester(deps, email, guest) {
-    const path2 = DOC_PATHS.member(CLASSROOM, email);
-    const known = deps.store.runTransaction((tx) => tx.get(path2));
-    if (known) return;
+  function joinClass(deps, caller, real, guest, a) {
+    const given = normalizeCode(a.code);
+    if (real.length !== CODE_LENGTH || given.length !== CODE_LENGTH || !safeEqual(given, normalizeCode(real))) {
+      throw new ServiceError("permission-denied", "That class code is not right. Check it with your teacher and try again.");
+    }
+    let nickname = "";
+    if (a.nickname !== void 0 && a.nickname !== "") {
+      const v = validateDisplayName(String(a.nickname));
+      if (!v.ok) throw new ServiceError("invalid-argument", v.error);
+      nickname = v.value;
+    }
+    const path2 = DOC_PATHS.member(CLASSROOM, caller.uid);
     const now = deps.now();
-    deps.store.runTransaction((tx) => {
-      if (tx.get(path2)) return;
+    const out = deps.store.runTransaction((tx) => {
+      const m = tx.get(path2);
+      if (m) return m.status === "active" ? { ok: true, joined: false } : fail2("permission-denied", "Your teacher removed you from this class. Ask them to add you back.");
       const members = tx.list(`classrooms/${CLASSROOM}/members`);
-      if (members.filter(([, m]) => m.status === "active").length >= LIMITS.maxRoster) throw new ServiceError("failed-precondition", "The class is full.");
-      tx.set(path2, { uid: email, displayName: guest ? `Guest ${email.slice(6, 10)}` : defaultNickname(email), status: "active", approvedAt: now, joinedBy: "open-testing" });
+      if (members.filter(([, x]) => x.status === "active").length >= LIMITS.maxRoster) return fail2("failed-precondition", "This class is full.");
+      tx.set(path2, { uid: caller.uid, displayName: nickname || (guest ? `Guest ${caller.uid.slice(6, 10)}` : defaultNickname(caller.uid)), status: "active", approvedAt: now, joinedBy: "class-code" });
+      return { ok: true, joined: true };
     }, { write: true });
+    return out;
+  }
+  function newClassCode(deps, caller) {
+    var _a, _b;
+    const make = (_a = deps.newCode) != null ? _a : () => makeClassCode(Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join(""));
+    const out = deps.store.runTransaction((tx) => {
+      const cur = tx.get(DOC_PATHS.classroom(CLASSROOM));
+      if (!cur) return fail2("not-found", "Classroom not found.");
+      const next = { ...cur, classCode: make() };
+      tx.set(DOC_PATHS.classroom(CLASSROOM), next);
+      return { ok: true, classroom: classroomInfo(next, true) };
+    }, { write: true });
+    if (out.ok) (_b = deps.audit) == null ? void 0 : _b.call(deps, caller.uid, "newClassCode", "class code replaced");
+    return out;
   }
   function roster(deps, _args) {
     const { members, players } = deps.store.runTransaction((tx) => ({
@@ -1765,7 +1811,7 @@ var MB = (() => {
         next.settings = normalizeSettings(merged.value);
       }
       tx.set(DOC_PATHS.classroom(CLASSROOM), next);
-      return { ok: true, classroom: classroomInfo(next) };
+      return { ok: true, classroom: classroomInfo(next, true) };
     }, { write: true });
     if (out.ok) (_a = deps.audit) == null ? void 0 : _a.call(deps, caller.uid, "updateClassroom", Object.keys(a).join(","));
     return out;
@@ -2106,7 +2152,7 @@ var MB = (() => {
       }
     }
   };
-  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt", "openTesting", "teacherCode"];
+  var SETTING_KEYS = ["className", "gradeLevel", "timeZone", "ownerEmail", "allowedDomains", "classStatus", "gameSettings", "spreadsheetId", "schemaVersion", "setupAt", "openTesting", "teacherCode", "classCode"];
   function settingsToClassroom(rows) {
     var _a;
     const kv = /* @__PURE__ */ new Map();
@@ -2127,6 +2173,7 @@ var MB = (() => {
       status: kv.get("classStatus") === "archived" ? "archived" : "active",
       // TEST MODE ONLY: lets any Google visitor in without an email list. Off unless the owner types TRUE in the Settings sheet.
       openTesting: ((_a = kv.get("openTesting")) == null ? void 0 : _a.toUpperCase()) === "TRUE",
+      classCode: (kv.get("classCode") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
       teacherCode: kv.get("teacherCode") || "",
       // never sent to the browser (see classroomInfo)
       settings,
@@ -2134,13 +2181,14 @@ var MB = (() => {
     };
   }
   function classroomToSettingRows(d) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     return [
       ["className", safeCell(String((_a = d.name) != null ? _a : ""))],
       ["gradeLevel", String((_b = d.gradeLevel) != null ? _b : "Mixed")],
       ["timeZone", String((_c = d.timezone) != null ? _c : "UTC")],
       ["classStatus", d.status === "archived" ? "archived" : "active"],
-      ["gameSettings", json((_d = d.settings) != null ? _d : {})]
+      ["gameSettings", json((_d = d.settings) != null ? _d : {})],
+      ["classCode", safeCell(String((_e = d.classCode) != null ? _e : ""))]
     ];
   }
 
@@ -2566,7 +2614,8 @@ var MB = (() => {
       schemaVersion: SCHEMA_VERSION,
       setupAt: new Date(env.now()).toISOString(),
       openTesting: "FALSE",
-      teacherCode: env.uuid().replace(/-/g, "").slice(0, 16)
+      teacherCode: env.uuid().replace(/-/g, "").slice(0, 16),
+      classCode: makeClassCode(env.uuid())
     };
     const forced = freshOwner ? { ownerEmail: runner, spreadsheetId: sheetId, setupAt: defaults.setupAt } : {};
     upsertSettings(b, settings, defaults, forced, report);
@@ -2873,6 +2922,7 @@ var MB = (() => {
       service,
       identity: { activeEmail, effectiveEmail },
       bonusImport: new BonusImporter(backend, locker, () => store.invalidateAll()),
+      newCode: () => makeClassCode(Utilities.getUuid()),
       now: () => Date.now(),
       log: log2,
       audit: (who, action, detail) => {

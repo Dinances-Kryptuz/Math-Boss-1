@@ -133,6 +133,33 @@ function ImportQuestions({ cloud }: { cloud: SchoolCloud }) {
   );
 }
 
+/** The class code students type to join. */
+function ClassCodeCard({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom }) {
+  const { busy, error, run } = useAction();
+  const [code, setCode] = useState(classroom.classCode ?? '');
+  const [copied, setCopied] = useState(false);
+  const fresh = () => void run(async () => setCode((await cloud.teacher.newClassCode()).classCode ?? ''));
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      /* clipboard can be blocked: the code is on screen to read out */
+    }
+  };
+  return (
+    <Card title="Class code">
+      <p className="muted small">Students open the Math Boss link, type this code, and they are in. No email list needed.</p>
+      <p style={{ fontSize: '2.2rem', fontWeight: 700, letterSpacing: '0.2em', margin: '0.3em 0' }} aria-label={`Class code ${code.split('').join(' ')}`}>{code || '(none: run Set up again)'}</p>
+      <div className="row">
+        <button onClick={() => void copy()} disabled={!code}>{copied ? 'Copied' : 'Copy code'}</button>
+        <button disabled={busy} onClick={() => { if (window.confirm('Make a new code? The old code stops working. Students already in the class stay in.')) fresh(); }}>New code</button>
+      </div>
+      {error && <p className="error">{error}</p>}
+    </Card>
+  );
+}
+
 function Roster({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom }) {
   const { busy, error, run } = useAction();
   const [roster, setRoster] = useState<RosterEntry[] | null>(null);
@@ -178,7 +205,11 @@ function Roster({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom
   };
   return (
     <>
-      <Card title="Add students">
+      <ClassCodeCard cloud={cloud} classroom={classroom} />
+      {classroom.openTesting ? (
+        <p className="muted small">Testing mode is on: students join by typing the class code above, so there is no need to add them by email.</p>
+      ) : (
+      <Card title="Add students (optional)">
         <p className="muted small">
           Paste school email addresses, one per line. Add a nickname after a comma if you like ("maya@school.org, Maya K"). Only accounts on this list can open the game. Students never get access to this spreadsheet.
         </p>
@@ -194,6 +225,7 @@ function Roster({ cloud, classroom }: { cloud: SchoolCloud; classroom: Classroom
           </ul>
         )}
       </Card>
+      )}
       <Card title={`Students${roster ? ` (${active} active)` : ''}`}>
         {roster && roster.length === 0 && <p className="muted">No students yet. Add some above.</p>}
         {roster && roster.length > 0 && (

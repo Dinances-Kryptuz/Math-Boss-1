@@ -32,6 +32,7 @@ export default function PreviewApp() {
             <select value={who} onChange={(e) => pick(e.target.value)}>
               <option value={TEACHER_EMAIL}>Teacher ({TEACHER_EMAIL})</option>
               {FAKE_STUDENTS.map((s) => <option key={s.email} value={s.email}>Student {s.nickname}</option>)}
+              <option value="newkid@school.test">New student, not in the class yet (shows the join screen)</option>
               <option value={OUTSIDER_EMAIL}>Someone outside the school ({OUTSIDER_EMAIL})</option>
               <option value="">Google gave no identity</option>
               <option value="student1@school.test.evil.com">Look-alike domain</option>

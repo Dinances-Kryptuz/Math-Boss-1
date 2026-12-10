@@ -48,17 +48,23 @@ A script made at script.google.com has no spreadsheet yet and no **Math Boss** m
 6. In the **Students** tab, paste school email addresses, one per line, and click **Add to class**.
 7. Send students the same URL. They sign in with their school Google account. Only emails on your list get in.
 
-## Testing with any Google account (temporary "open testing" mode)
+## Students join with a class code
 
-To try the game with personal Gmail accounts or friends before you have a school deployment:
+Each class (each spreadsheet) has a **class code**: 6 letters and numbers, shown at the top of the teacher page's **Students** tab. Students open the Math Boss link, type the code (and an optional nickname), and they are in. You do not have to add them by email. **New code** replaces the code (students already in stay in; the old code stops working). The optional "Add students" list still exists for school mode.
 
-1. In the spreadsheet's **Settings** tab, change **openTesting** from `FALSE` to `TRUE`. (If you do not see that row, run setup again: `mbSetup` or **Math Boss > 1. Set up or repair**.)
-2. Deploy the web app (Part 3) with **Who has access: Anyone**. Do not pick "Anyone within domain".
-3. Share the link. Anyone who opens it joins as a student automatically. Google often does not tell the script who a visitor is on this setting, so those visitors are given a random **guest** identity stored in their browser. Clearing browser data makes a new guest.
-4. You, the owner, are the teacher only if Google identifies you. If you see the student view instead, open the **Settings** tab of the spreadsheet and copy the value on the **teacherCode** row (run `mbSetup` again if the row is missing). In the web app click **I am the teacher (testing)**, paste the code, and click **Open teacher page**. That browser is then a teacher. Anyone who knows the code can do the same, so do not share it.
-5. A yellow banner on every page reminds you the mode is on.
+One class per spreadsheet for now. For a second class, make a second spreadsheet with its own script and link, and it gets its own code.
 
-What this mode does and does not do: guests can never be teachers or reach any teacher page, and a removed tester stays removed. But nothing proves who a guest is, so use **fake names and data only**, and set **openTesting back to `FALSE`** before real students use it. The class is capped at 200 players.
+## Testing with dummy accounts (temporary "testing mode")
+
+To try everything without school accounts, with several test students and a teacher in one browser window:
+
+1. In the spreadsheet's **Settings** tab, change **openTesting** from `FALSE` to `TRUE`. (If a row is missing, run `mbSetup` again.)
+2. Deploy the web app (Part 3) with **Who has access: Anyone** (not "within domain"), and deploy a new version after pasting new code.
+3. Open the link. First time: click **I am the teacher (testing)**, paste the **teacherCode** from the Settings tab, and click **Open teacher page**. You do this once per browser.
+4. A yellow bar shows at the top in testing mode. **New test student** gives you a fresh student identity in the same window: type the class code from the teacher page to join. **Switch to teacher** goes back to the teacher identity. No private windows or extra Google accounts are needed.
+5. Everyone is told apart by a random token kept in the browser, not by Google account. Clearing browser data makes a new identity.
+
+Guests can never open teacher pages without the teacher code. But nothing proves who a tester is, so use **fake names and data only**, and set **openTesting back to `FALSE`** before real students use it. Then the school-account requirement applies again (students must sign in with a school Google account and type the class code).
 
 ## Part 4. Your own Bonus Questions
 

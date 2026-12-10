@@ -116,7 +116,7 @@ export const KEYED: Record<'member' | 'player' | 'campaign' | 'teacher', KeyedTa
 };
 
 /** Settings sheet <-> the classroom document. Unknown or malformed values fall back to safe defaults in normalizeSettings. */
-export const SETTING_KEYS = ['className', 'gradeLevel', 'timeZone', 'ownerEmail', 'allowedDomains', 'classStatus', 'gameSettings', 'spreadsheetId', 'schemaVersion', 'setupAt', 'openTesting', 'teacherCode'] as const;
+export const SETTING_KEYS = ['className', 'gradeLevel', 'timeZone', 'ownerEmail', 'allowedDomains', 'classStatus', 'gameSettings', 'spreadsheetId', 'schemaVersion', 'setupAt', 'openTesting', 'teacherCode', 'classCode'] as const;
 
 export function settingsToClassroom(rows: Cell[][]): Doc | undefined {
   const kv = new Map<string, string>();
@@ -137,6 +137,7 @@ export function settingsToClassroom(rows: Cell[][]): Doc | undefined {
     status: kv.get('classStatus') === 'archived' ? 'archived' : 'active',
     // TEST MODE ONLY: lets any Google visitor in without an email list. Off unless the owner types TRUE in the Settings sheet.
     openTesting: kv.get('openTesting')?.toUpperCase() === 'TRUE',
+    classCode: (kv.get('classCode') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''),
     teacherCode: kv.get('teacherCode') || '', // never sent to the browser (see classroomInfo)
     settings,
     createdAt: Date.parse(kv.get('setupAt') || '') || undefined,
@@ -150,5 +151,6 @@ export function classroomToSettingRows(d: Doc): [string, Cell][] {
     ['timeZone', String(d.timezone ?? 'UTC')],
     ['classStatus', d.status === 'archived' ? 'archived' : 'active'],
     ['gameSettings', json((d.settings ?? {}) as Doc)],
+    ['classCode', safeCell(String(d.classCode ?? ''))],
   ];
 }

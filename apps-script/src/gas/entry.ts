@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { setZoneBackend } from '../../../src/game/zoned';
 import { GameService } from '../core/service';
+import { makeClassCode } from '../core/classCode';
 import { handleCall, type AppDeps } from '../app';
 import { SHEET } from '../sheets/backend';
 import { BonusImporter, SheetsBonusBank } from '../sheets/bonusSheet';
@@ -70,6 +71,7 @@ function build() {
     service,
     identity: { activeEmail, effectiveEmail },
     bonusImport: new BonusImporter(backend, locker, () => store.invalidateAll()),
+    newCode: () => makeClassCode(Utilities.getUuid()),
     now: () => Date.now(),
     log,
     audit: (who, action, detail) => {

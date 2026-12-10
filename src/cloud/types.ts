@@ -18,6 +18,8 @@ export interface Classroom {
   settings: ClassroomSettings;
   /** TEST MODE: anyone with the link can join. Shown as a warning banner. */
   openTesting?: boolean;
+  /** The code students type to join. Only sent to the teacher. */
+  classCode?: string;
 }
 
 export type Role = 'teacher' | 'student' | 'none';
@@ -27,6 +29,8 @@ export interface WhoAmI {
   /** The server-verified school account. Empty when the account is not on the class list. */
   email: string;
   classroom: Classroom | null;
+  /** Testing mode is on: visitors are told apart by a browser token, and no school account is needed. */
+  testing?: boolean;
 }
 
 export interface PlayerRecord {
@@ -70,11 +74,15 @@ export interface TeacherService {
   addStudents(students: { email: string; nickname?: string }[]): Promise<{ email: string; result: AddResult }[]>;
   setStudentStatus(email: string, status: MemberStatus): Promise<void>;
   updateClassroom(patch: ClassroomPatch): Promise<Classroom>;
+  /** Replaces the class code. Students already in the class stay in; the old code stops working. */
+  newClassCode(): Promise<Classroom>;
 }
 
 export interface SchoolCloud {
   /** TEST MODE: proves this browser is the teacher using the code in the Settings sheet. */
   claimTeacher(code: string): Promise<void>;
+  /** A student joins the class by typing its class code. */
+  joinClass(code: string, nickname?: string): Promise<void>;
   whoAmI(): Promise<WhoAmI>;
   /** The trusted game service. Intents in, authoritative results out. */
   game: GameApi;
